@@ -60,13 +60,15 @@ describe('command registration on disk', () => {
   test('should register the six static content commands and no internal engine', () => {
     const config = {} as OpenCodeConfig;
     configureCommands(config);
+    const commands = new Map(Object.entries(config.command));
 
     for (const name of STATIC_COMMAND_NAMES) {
-      expect(config.command[name]).toBeDefined();
-      expect(config.command[name]!.template).toBeDefined();
+      const command = commands.get(name);
+      expect(command).toBeDefined();
+      expect(command!.template).toBeDefined();
     }
     for (const name of INTERNAL_ENGINE_NAMES) {
-      expect(config.command[name]).toBeUndefined();
+      expect(commands.get(name)).toBeUndefined();
     }
   });
 });

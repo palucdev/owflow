@@ -105,8 +105,8 @@ const clearFailureAttempt = ({ statePath, state, canonicalPath }) => {
   if (!Object.hasOwn(state, canonicalPath)) {
     return;
   }
-  delete state[canonicalPath];
-  saveState(statePath, state);
+  const remainingState = Object.fromEntries(Object.entries(state).filter(([key]) => key !== canonicalPath));
+  saveState(statePath, remainingState);
 };
 
 const handleLintResult = (lintContext, eslintResult) => {
