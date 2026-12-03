@@ -10,7 +10,7 @@ Prefix every `console.log`/`console.warn` message emitted by the plugin with `[o
 Keep runtime dependencies to the declared set (`@opencode-ai/plugin`, `gray-matter`, `yaml`); `typescript` stays a peerDependency, not a runtime dependency. Adding a runtime dependency requires explicit justification.
 
 ### Dependency Injection for Testability
-Exported entry points accept collaborators and environment paths as parameters with sensible defaults (e.g., `readPluginVersion(pluginRoot = PLUGIN_ROOT)`, `forkTask({ cwd })`) instead of reaching for module globals, so `spyOn`-based tests remain possible.
+Exported entry points accept collaborators and environment paths as parameters with sensible defaults (e.g., `readPluginVersion(pluginRoot = PLUGIN_ROOT)`, `forkTask({ cwd })`) instead of reaching for module globals, so `spyOn`-based tests remain possible. Direct `process.env` access is banned by ESLint (`no-restricted-syntax`); environment configuration flows through `src/utils/environment-config.ts` (`createDefaultEnvironmentConfig`, and `createTestEnvironmentConfig` for overrides in tests).
 
 ### Documentation-First and INDEX Maintenance
 Check `@.owflow/docs/INDEX.md` before and during work; reference documentation in `.owflow/docs/` is the source of truth for understanding the project. Update `INDEX.md` whenever documentation or standards are added, removed, or significantly changed.

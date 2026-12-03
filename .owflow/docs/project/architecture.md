@@ -15,7 +15,7 @@ Two modes share one state file per split workflow: an assisted dispatcher (`/owf
 ### Plugin Entry & Lifecycle
 - **Location**: `src/index.ts`, `src/hooks/`
 - **Purpose**: Wire all capabilities into the OpenCode config/hooks lifecycle
-- **Key Files**: `src/index.ts` (`OwflowPlugin`), `src/hooks/internal/before-tool.ts` (blocks destructive bash commands for non-whitelisted agents), `src/hooks/internal/session-compaction.ts` (post-compaction state re-read reminder), `src/hooks/hooks-runtime.ts` (subprocess execution and lifecycle dispatch), `src/hooks/runtime/` (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`), `src/hooks/hooks-registry.ts` (discovery and validation), `src/hooks/hooks-diagnostics.ts` (startup banner snapshot), `src/hooks/hooks-persistence.ts` (runtime log files and readers)
+- **Key Files**: `src/index.ts` (`OwflowPlugin`), `src/hooks/internal/before-tool.ts` (blocks destructive bash commands for non-whitelisted agents), `src/hooks/internal/session-compaction.ts` (post-compaction state re-read reminder), `src/hooks/hooks-wrapper.ts` (dispatch facade), `src/hooks/wrapper/` (`payload-builder.ts` stdin JSON, `hook-run-executor.ts` run driver, `event-run-serializer.ts` one-flight serialization, `run-operations.ts` run state machine), `src/hooks/runtime/` (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`), `src/hooks/hooks-registry.ts` (discovery and validation), `src/hooks/hooks-diagnostics.ts` (startup banner snapshot), `src/hooks/hooks-persistence.ts` (status/log persistence, resolvers, rotation) and `src/hooks/hooks-log-reader.ts` (bounded tail log readers)
 
 ### Configuration Layer
 - **Location**: `src/configuration/`
@@ -39,8 +39,8 @@ Two modes share one state file per split workflow: an assisted dispatcher (`/owf
 
 ### Tools
 - **Location**: `src/tools/`
-- **Purpose**: `verify_template` validates `orchestrator-state.yml` against a template's key structure; `fork_task` deep-copies a research task and trims state at a fork point
-- **Key Files**: `src/tools/verify_template.ts`, `src/tools/fork_task.ts`, `src/utils/yaml-structure.ts`, `src/utils/fork-task.ts`
+- **Purpose**: `verify_template` validates `orchestrator-state.yml` against a template's key structure; `fork_task` deep-copies a research task and trims state at a fork point (registered tool names stay snake_case; their files are kebab-case per lint policy)
+- **Key Files**: `src/tools/verify-template.ts`, `src/tools/fork-task.ts`, `src/utils/yaml-structure.ts`, `src/utils/fork-task.ts`
 
 ### State & Templates
 - **Location**: `src/templates/` (5 YAML templates: base + 4 workflows), `.owflow/tasks/` (runtime)
@@ -174,12 +174,18 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
                     | (FailFast mode)                           | (Report mode)
                     v                                           v
 +---------------------------------------+   +---------------------------------------+
-|  hooks-runtime.ts & runtime/*         |   |        tui/hooks-presenter.ts         |
+|     hooks-wrapper.ts & wrapper/*      |   |        tui/hooks-presenter.ts         |
 |---------------------------------------|   |---------------------------------------|
-| - process-executor.ts (spawn & flags) |   | - buildActiveHooksView()              |
-| - status-recorder.ts (atomic/debounce)|   | - statusLabelFor() / colorForStatus() |
-| - circuit-breaker.ts (loop guard)     |   | - formatHookRunSummary/LogsMessage()  |
+| - payload-builder.ts (stdin JSON)     |   | - buildActiveHooksView()              |
+| - hook-run-executor.ts (run driver)   |   | - statusLabelFor() / colorForStatus() |
+| - event-run-serializer.ts (serialize) |   | - formatHookRunSummary/LogsMessage()  |
+| - run-operations.ts (run state)       |   |                                       |
+| - process-executor.ts (spawn & flags) |   |                                       |
+| - stream-reader.ts (4 MB cap)         |   |                                       |
+| - status-recorder.ts (atomic/debounce)|   |                                       |
+| - circuit-breaker.ts (loop guard)     |   |                                       |
 | - failure-policy.ts (abort cooldown)  |   |                                       |
+| - hook-failure-tracker.ts (dedup)     |   |                                       |
 +-------------------+-------------------+   +--------+--------------------+---------+
                     |                                |                    |
           writes / appends                           |                    |
@@ -194,13 +200,15 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
 | - owflow-hooks-latest-*.jsonl (link)  | +---------+----------+ +---------+----------+
 +-------------------+-------------------+           |                      |
                     ^                               |                      |
-         path resolution & readers                  |                      |
+          path resolution, writers & readers        |                      |
                     |                               |                      |
 +-------------------+-------------------+           |                      |
-|        hooks-persistence.ts           |           |                      |
+|      hooks-persistence.ts (write)     |           |                      |
+|      hooks-log-reader.ts (read)       |           |                      |
 |---------------------------------------|           |                      |
 | - resolveHooksStatusFile() / LogFile()|           |                      |
 | - resolveHooksLatestSymlink()         |           |                      |
+| - appendWithRotation() / crash logs   |           |                      |
 | - readHookStatusSnapshot()            |           |                      |
 | - readHookLogRecords() (tail slice)   |           |                      |
 | - readSessionLatestLogs() / HookLogs()|           |                      |
@@ -213,12 +221,12 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
 |                                     tui.ts                                        |
 |-----------------------------------------------------------------------------------|
 | - Registers "sidebar_content" slot in OpenCode TUI                                |
-| - 200ms polling tick (detects status file changes, updates active dialog & sidebar)|
-| - Routes click events to openHookLogPopup()                                       |
+| - Delegates to src/tui/: hooks-polling.ts (200ms status tick), hooks-sidebar.ts,  |
+|   hooks-dialogs.ts (openHookLogPopup() on click) with support modules             |
 +-----------------------------------------------------------------------------------+
 ```
 
-Note: `hooks-diagnostics.ts` (`renderSnapshot`, `interpreterLabel`) provides console reporting for plugin startup banners (`src/index.ts`) rather than direct TUI rendering. Subprocess execution in `src/hooks/runtime/` isolates process spawning (`process-executor.ts`), atomic status/log persistence (`status-recorder.ts`), failure suppression (`circuit-breaker.ts`), and abort policy enforcement (`failure-policy.ts`).
+Note: `hooks-diagnostics.ts` (`renderSnapshot`, `interpreterLabel`) provides console reporting for plugin startup banners (`src/index.ts`) rather than direct TUI rendering. Run orchestration in `src/hooks/wrapper/` builds the stdin payload (`payload-builder.ts`), drives each hook run (`hook-run-executor.ts`, `run-operations.ts`), and serializes one in-flight run per event (`event-run-serializer.ts`). Subprocess execution in `src/hooks/runtime/` isolates process spawning and stream capture (`process-executor.ts`, `stream-reader.ts`), atomic status/log persistence (`status-recorder.ts`), failure suppression (`circuit-breaker.ts`, `hook-failure-tracker.ts`), and abort policy enforcement (`failure-policy.ts`). Sidebar and dialog rendering live in `src/tui/` with support modules (`hooks-sidebar-row.ts`, `hooks-dialogs-bodies.ts`, `hooks-dialogs-records.ts`).
 
 ## External Integrations
 - **OpenCode host runtime** — plugin config, hooks, tools, skill/agent/command registration
@@ -239,4 +247,4 @@ Not applicable. Structured persistence is YAML state files validated structurall
 No containers or cloud infrastructure. Deployment is `npm publish` guarded by `prepack` → `bun run build` (rm dist → type-check → tests → copy markdowns). Local development installs via `bun run local-install` (`opencode plugin "$(pwd)" --global --force`).
 
 ---
-*Based on codebase analysis performed 2026-10-05*
+*Based on codebase analysis performed 2026-12-03*
