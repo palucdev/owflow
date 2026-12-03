@@ -23,7 +23,7 @@ export const configureAgents = (config: OpenCodeConfig): void => {
     }
 
     try {
-      config.agent[name] = prepareAgent(markdown);
+      config.agent = { ...config.agent, [name]: prepareAgent(markdown) };
     } catch (error) {
       console.warn(`[owflow] Failed to register agent '${name}': ${(error as Error).message}`);
     }

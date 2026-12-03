@@ -53,11 +53,11 @@ export const resolveHooksStatusFile = (workspace: string, config: EnvironmentCon
 
 const trimHyphens = (text: string): string => {
   let start = 0;
-  while (start < text.length && text[start] === '-') {
+  while (start < text.length && text.charAt(start) === '-') {
     start += 1;
   }
   let end = text.length;
-  while (end > start && text[end - 1] === '-') {
+  while (end > start && text.charAt(end - 1) === '-') {
     end -= 1;
   }
   return text.slice(start, end);

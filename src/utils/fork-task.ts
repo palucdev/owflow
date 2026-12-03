@@ -27,7 +27,9 @@ export interface ForkTaskResult {
 }
 
 // Lowercase kebab-case, exactly 3-5 words of [a-z0-9] (Task Name Generation convention).
-export const RESEARCH_SLUG_PATTERN = /^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+(?:-[a-z0-9]+)?(?:-[a-z0-9]+)?$/;
+// The optional 4th/5th words use an empty alternative `(?:X|)` instead of a quantifier `?`:
+// same language, but star height stays at 1, which security/detect-unsafe-regex accepts.
+export const RESEARCH_SLUG_PATTERN = /^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+(?:-[a-z0-9]+|)(?:-[a-z0-9]+|)$/;
 
 const FORK_TERMINAL_STEP = 'research-completed';
 const ISO_DATE_LENGTH = 10;

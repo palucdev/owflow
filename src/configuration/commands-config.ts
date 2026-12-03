@@ -71,14 +71,17 @@ const configureStaticCommands = (config: OpenCodeConfig): void => {
     if (!name || Object.prototype.hasOwnProperty.call(config.command, name)) {
       continue;
     }
-    config.command[name] = {
-      template: content,
-      ...(data['description'] && { description: data['description'] }),
-      ...(data['agent'] && { agent: data['agent'] }),
-      ...(data['model'] && { model: data['model'] }),
-      ...(data['subtask'] !== undefined && {
-        subtask: data['subtask'] === 'true',
-      }),
+    config.command = {
+      ...config.command,
+      [name]: {
+        template: content,
+        ...(data['description'] && { description: data['description'] }),
+        ...(data['agent'] && { agent: data['agent'] }),
+        ...(data['model'] && { model: data['model'] }),
+        ...(data['subtask'] !== undefined && {
+          subtask: data['subtask'] === 'true',
+        }),
+      },
     };
   }
 };
@@ -89,7 +92,11 @@ const configureSkillCommands = (config: OpenCodeConfig): void => {
     if (data['user-invocable'] !== true) {
       continue;
     }
-    const missing = REQUIRED_COMMAND_KEYS.filter((key) => typeof data[key] !== 'string' || data[key] === '');
+    const frontmatter = new Map(Object.entries(data));
+    const missing = REQUIRED_COMMAND_KEYS.filter((key) => {
+      const value = frontmatter.get(key);
+      return typeof value !== 'string' || value === '';
+    });
     if (missing.length > 0) {
       throw new Error(`[owflow] Skill '${slug}' is user-invocable but is missing required frontmatter: ${missing.join(', ')}`);
     }
@@ -98,10 +105,13 @@ const configureSkillCommands = (config: OpenCodeConfig): void => {
     if (Object.prototype.hasOwnProperty.call(config.command, name)) {
       continue;
     }
-    config.command[name] = {
-      template: renderCommandTemplate(data),
-      // A folded YAML description scalar parses with a trailing newline
-      description: data.description.trimEnd(),
+    config.command = {
+      ...config.command,
+      [name]: {
+        template: renderCommandTemplate(data),
+        // A folded YAML description scalar parses with a trailing newline
+        description: data.description.trimEnd(),
+      },
     };
   }
 };

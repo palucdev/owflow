@@ -124,7 +124,9 @@ describe('hooks-wrapper (git-hooks execution)', () => {
 
     wrapper.dispose();
   });
+});
 
+describe('hooks-wrapper (gate failures fail closed)', () => {
   test('non-zero exit fails closed and ends the session', async () => {
     const root = path.join(SCRATCH_ROOT, 'fail-closed');
     const logFile = path.join(root, 'logs.jsonl');
