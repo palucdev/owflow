@@ -6,11 +6,11 @@ owflow is an OpenCode plugin that turns AI-assisted software development into a 
 
 ## Current State
 
-- **Age**: ~6 months (first release 0.1.0 on 2026-05-10, last update 2026-11-11)
-- **Status**: Active development, pre-1.0 (v0.7.0)
+- **Age**: ~7 months (first release 0.1.0 on 2026-05-10, last update 2026-12-04)
+- **Status**: Active development, pre-1.0 (v0.7.2)
 - **Users**: OpenCode users and plugin/skill authors; open source under MIT, solo-maintained
-- **Tech Stack**: TypeScript 5 (strict, ESM) built and tested with Bun, targeting Node ^25; `@opencode-ai/plugin` as the only framework dependency (3 runtime dependencies total)
-- **Test posture**: 237 tests passing across 18 suites, ~98.8% line / 98.3% function coverage, 0.8 threshold enforced in `bunfig.toml`
+- **Tech Stack**: TypeScript 5 (strict, ESM) built and tested with Bun, targeting Node >= 22; `@opencode-ai/plugin` as the only framework dependency (3 runtime dependencies total)
+- **Quality posture**: ESLint-enforced code quality (strict flat config with size/complexity caps and DI-mandated env access), on top of 265 tests passing across 40 test files with ~98.4% line / 99.2% function coverage, 0.8 threshold enforced in `bunfig.toml`
 
 ## Purpose
 
@@ -25,4 +25,13 @@ AI coding assistants are powerful but unstructured: without a disciplined proces
 
 ## Evolution
 
-The project began as a single development orchestrator (0.1.0) and has evolved into a composable skill architecture. Each minor release since 0.3.0 decomposed one monolithic orchestrator into a family of standalone subskills: development (0.3.0), research (0.4.2), migration (0.5.0), and performance (0.6.0); 0.7.0 added the `.owflow/hooks/` user hooks wrapper. Release 0.4.3 replaced 30 static command wrappers with runtime synthesis from skill frontmatter, and `CHANGELOG.md` now records the semver history from 0.1.0 to 0.7.0. All four workflows share the same shape: a routing dispatcher, standalone subskills, and an autonomous `goal-*` wrapper over one state file per task — plus quick lanes (`--quick`, `dev-bugfix`) and a shared orchestrator framework codifying gate contracts and delegation rules. The direction is clear: more workflows, finer-grained steps, and stronger deterministic guarantees — while keeping skills as the single source of truth.
+The project began as a single development orchestrator (0.1.0) and has evolved into a composable skill architecture:
+
+- Each minor release since 0.3.0 decomposed one monolithic orchestrator into standalone subskills — development (0.3.0), research (0.4.2), migration (0.5.0), performance (0.6.0)
+- 0.4.3 — 30 static command wrappers replaced with runtime synthesis from skill frontmatter
+- 0.7.0 — `.owflow/hooks/` user hooks wrapper
+- 0.7.1 — strict ESLint enforcement
+- 0.7.2 — full-codebase refactor into 41 focused modules under the enforced caps
+- `CHANGELOG.md` records the full semver history from 0.1.0 to 0.7.2
+
+All four workflows share the same shape: a routing dispatcher, standalone subskills, and an autonomous `goal-*` wrapper over one state file per task — plus quick lanes (`--quick`, `dev-bugfix`) and a shared orchestrator framework codifying gate contracts and delegation rules. The direction is clear: more workflows, finer-grained steps, and stronger deterministic guarantees — while keeping skills as the single source of truth.

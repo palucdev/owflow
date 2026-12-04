@@ -28,11 +28,11 @@ Feature inventory with recent-update history; high-priority plans; medium-priori
 
 ### Tech Stack (`project/tech-stack.md`)
 
-Languages, Bun/Node tooling, runtime dependencies, build & runtime flow diagram, testing (bun:test, coverage ≥ 0.8), dist payload, version management, and infrastructure.
+Languages, Bun/Node tooling, ESLint/Prettier linting and formatting, runtime dependencies, build & runtime flow diagram, testing (bun:test, coverage ≥ 0.8), dist payload, version management, and infrastructure.
 
 ### Architecture (`project/architecture.md`)
 
-Runtime plugin lifecycle (entry, config mutation, hooks, custom tools), markdown-defined workflow engine with per-task state machine with per-workflow slugs; layered system structure, hooks runtime modular decomposition and interactive TUI bridge, distribution/context diagram, data flow, and invocation sequence diagram.
+Runtime plugin lifecycle (entry, config mutation, hooks, custom tools), markdown-defined workflow engine with per-task state machine with per-workflow slugs; layered system structure, hooks dispatch decomposition (`hooks-wrapper.ts` + `wrapper/` + `runtime/`, log readers in `hooks-log-reader.ts`) and interactive TUI bridge (`src/tui/` modules), distribution/context diagram, data flow, and invocation sequence diagram.
 
 ### User Hooks (`project/user-hooks.md`)
 
@@ -58,7 +58,7 @@ ESM import discipline (`node:` prefix, explicit `.js` extensions, `import type`)
 
 #### Coding Style (`standards/global/coding-style.md`)
 
-TypeScript specifics: `strict` with `noFallthroughCasesInSwitch`/`noImplicitOverride`/`noUncheckedIndexedAccess`, ESNext target for Node ^25, kebab-case filenames (snake_case MCP tool exceptions), two-space/double-quote/semicolon/trailing-comma formatting, and `const` arrow-function exports with no function declarations (plus the host-mandated `{ id, tui }` default export in `src/tui.ts`).
+TypeScript specifics: `strict` with `noFallthroughCasesInSwitch`/`noImplicitOverride`/`noUncheckedIndexedAccess`, ESNext target for Node >= 22, lint-enforced kebab-case filenames (registered MCP tool names may stay snake_case), two-space/single-quote/semicolon/trailing-comma formatting via Prettier, ESLint-enforced size/complexity limits (2 params, 50 lines per function, 250 lines per file, complexity 10, no inline suppressions), and `const` arrow-function exports with no function declarations (plus the host-mandated `{ id, tui }` default export in `src/tui.ts`).
 
 #### Commenting (`standards/global/commenting.md`)
 
@@ -96,7 +96,7 @@ TDD red gate before any fix (quick lanes included), incremental verification of 
 
 #### Test Organization (`standards/testing/test-organization.md`)
 
-`bun:test` only, tests mirrored under `src/__tests__/` with cross-cutting fixtures in `src/__tests__/fixtures/<tool>/`, tests excluded from the root tsconfig build via a nested `noEmit` config, 0.8 coverage gate (text + lcov reporters, `dist/**` and tests ignored), per-test temp directories via `mkdtempSync` removed in `afterEach`, and every `spyOn` paired with `mockRestore()`.
+`bun:test` only, tests mirrored under `src/__tests__/` with cross-cutting fixtures in `src/__tests__/fixtures/<tool>/`, oversized module topics split into `src/__tests__/integration/<module>-<topic>.test.ts` beside the mirror, tests excluded from the root tsconfig build via a nested `noEmit` config with the two-pass `type-check` gate covering both projects, 0.8 coverage gate enforced per file by Bun (text + lcov reporters, `dist/**` and tests ignored), per-test temp directories via `mkdtempSync` removed in `afterEach`, platform-dependent capabilities (symlinks, bash) probed via `fixtures/hooks/platform-support.ts` with `test.skipIf`, and every `spyOn` paired with `mockRestore()`.
 
 ---
 
@@ -152,5 +152,5 @@ Single release gate (`bun run build`: clean `dist/`, type-check, tests, then cop
 
 ---
 
-**Last Generated**: 2026-11-11
+**Last Generated**: 2026-12-03
 **Maintained by**: Documentation Manager skill + Repo owner

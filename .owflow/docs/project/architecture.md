@@ -6,7 +6,13 @@ owflow is an OpenCode plugin that registers an agentic SDLC system at runtime: i
 ## Architecture Pattern
 **Pattern**: OpenCode plugin with runtime registration + markdown-defined workflow engine (state-machine orchestration).
 
-The plugin entry point (`src/index.ts`, default-exported `OwflowPlugin`) never runs workflows itself. It performs three registration duties — config mutation (skills path, command palette, subagent definitions), lifecycle hooks (compaction reminder, destructive-command guard, session attribution), and custom tools (`verify_template`, `fork_task`). Workflow logic lives entirely in `src/skills/**` markdown, interpreted by the host agent at invocation time, with `.owflow/tasks/**/orchestrator-state.yml` as the durable state.
+The plugin entry point (`src/index.ts`, default-exported `OwflowPlugin`) never runs workflows itself. It performs three registration duties:
+
+- **config mutation** — skills path, command palette, subagent definitions
+- **lifecycle hooks** — compaction reminder, destructive-command guard, session attribution
+- **custom tools** — `verify_template`, `fork_task`
+
+Workflow logic lives entirely in `src/skills/**` markdown, interpreted by the host agent at invocation time, with `.owflow/tasks/**/orchestrator-state.yml` as the durable state.
 
 Two modes share one state file per split workflow: an assisted dispatcher (`/owflow:development`, `/owflow:research`, `/owflow:performance`, `/owflow:migration`) hands off one subskill per invocation, and an autonomous wrapper (`/owflow:goal-development`, `/owflow:goal-research`, `/owflow:goal-performance`, `/owflow:goal-migration`) runs every step in one session; either can be mixed on the same task.
 
@@ -15,36 +21,67 @@ Two modes share one state file per split workflow: an assisted dispatcher (`/owf
 ### Plugin Entry & Lifecycle
 - **Location**: `src/index.ts`, `src/hooks/`
 - **Purpose**: Wire all capabilities into the OpenCode config/hooks lifecycle
-- **Key Files**: `src/index.ts` (`OwflowPlugin`), `src/hooks/internal/before-tool.ts` (blocks destructive bash commands for non-whitelisted agents), `src/hooks/internal/session-compaction.ts` (post-compaction state re-read reminder), `src/hooks/hooks-runtime.ts` (subprocess execution and lifecycle dispatch), `src/hooks/runtime/` (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`), `src/hooks/hooks-registry.ts` (discovery and validation), `src/hooks/hooks-diagnostics.ts` (startup banner snapshot), `src/hooks/hooks-persistence.ts` (runtime log files and readers)
+- **Key Files**:
+  - `src/index.ts` — plugin factory (`OwflowPlugin`); registration only, never runs workflows
+  - `src/hooks/internal/before-tool.ts` — blocks destructive bash commands for non-whitelisted agents
+  - `src/hooks/internal/session-compaction.ts` — post-compaction state re-read reminder
+  - `src/hooks/hooks-wrapper.ts` — dispatch facade over the wrapper/ and runtime/ subsystems
+  - `src/hooks/wrapper/` — run orchestration:
+    - `payload-builder.ts` — stdin JSON payload
+    - `hook-run-executor.ts` — single-run driver
+    - `event-run-serializer.ts` — one in-flight run per event
+    - `run-operations.ts` — run state machine
+  - `src/hooks/runtime/` — subprocess/persistence subsystems: `circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`
+  - `src/hooks/hooks-registry.ts` — discovery and validation
+  - `src/hooks/hooks-diagnostics.ts` — startup banner snapshot
+  - `src/hooks/hooks-persistence.ts` — status/log persistence, path resolvers, log rotation
+  - `src/hooks/hooks-log-reader.ts` — bounded tail log readers
 
 ### Configuration Layer
 - **Location**: `src/configuration/`
 - **Purpose**: Register agents, commands, and skills into the host config; synthesize command wrappers from skill frontmatter
-- **Key Files**: `agents-config.ts` (23 subagents, model aliasing), `commands-config.ts` (6 maintained + 46 synthesized, fail-fast frontmatter contract), `skills-config.ts` (adds plugin skills path)
+- **Key Files**:
+  - `agents-config.ts` — 23 subagents, model aliasing
+  - `commands-config.ts` — 6 maintained + 46 synthesized commands, fail-fast frontmatter contract
+  - `skills-config.ts` — adds the plugin skills path
 
 ### Workflow Engine (Skills)
 - **Location**: `src/skills/` (51 skills: 46 user-invocable, 5 internal)
 - **Purpose**: Markdown-defined dispatchers, standalone subskills, and wrappers implementing the four workflows; shared contracts in `orchestrator-framework/references/` (gate contract, delegation rules, dispatcher handoff, state schema)
-- **Key Files**: `development/SKILL.md`, `research/SKILL.md`, `migration/SKILL.md`, `performance/SKILL.md`, `goal-*/SKILL.md`, `dev-*/SKILL.md`, `research-*/SKILL.md`, `migration-*/SKILL.md`, `performance-*/SKILL.md`
+- **Key Files**:
+  - `development/SKILL.md`, `research/SKILL.md`, `migration/SKILL.md`, `performance/SKILL.md` — the four dispatchers
+  - `goal-*/SKILL.md` — autonomous wrappers (all steps in one session)
+  - `dev-*/`, `research-*/`, `migration-*/`, `performance-*/` — standalone subskills (one step per invocation)
 
 ### Subagents
 - **Location**: `src/agents/` (23 definitions, all `mode: subagent`, `hidden: true`)
 - **Purpose**: Isolated execution roles for analysis, planning, implementation, verification, and docs (e.g., `implementation-planner`, `task-group-implementer`, `code-reviewer`, `spec-auditor`, `docs-operator`)
-- **Key Files**: one markdown file per agent with frontmatter `name`, `description`, `model`, `mode`
+- **Key Files**: one markdown file per agent — frontmatter `name`, `description`, `model`, `mode`
 
 ### Commands
 - **Location**: `src/commands/` (6 maintained), generated at runtime (46 wrappers)
 - **Purpose**: Slash-command surface; the 46 wrappers are synthesized from `SKILL.md` frontmatter via `renderCommandTemplate`, removing duplication
-- **Key Files**: `src/commands/*.md` (`work`, `reviews-*`), `src/configuration/commands-config.ts`
+- **Key Files**:
+  - `src/commands/*.md` — 6 maintained wrappers (`work`, `reviews-*`)
+  - `src/configuration/commands-config.ts` — synthesis of the 46 runtime wrappers
 
 ### Tools
 - **Location**: `src/tools/`
-- **Purpose**: `verify_template` validates `orchestrator-state.yml` against a template's key structure; `fork_task` deep-copies a research task and trims state at a fork point
-- **Key Files**: `src/tools/verify_template.ts`, `src/tools/fork_task.ts`, `src/utils/yaml-structure.ts`, `src/utils/fork-task.ts`
+- **Purpose**: `verify_template` validates `orchestrator-state.yml` against a template's key structure; `fork_task` deep-copies a research task and trims state at a fork point (registered tool names stay snake_case; their files are kebab-case per lint policy)
+- **Key Files**:
+  - `src/tools/verify-template.ts` — `verify_template` tool entry
+  - `src/tools/fork-task.ts` — `fork_task` tool entry
+  - `src/utils/yaml-structure.ts` — key-structure comparison used by validation
+  - `src/utils/fork-task.ts` — deep-copy and state-trim logic
 
 ### State & Templates
 - **Location**: `src/templates/` (5 YAML templates: base + 4 workflows), `.owflow/tasks/` (runtime)
-- **Purpose**: Versioned task-state shape; descriptive step slugs tracked in `orchestrator.completed_phases` with resume semantics — development 13 slugs (`codebase-analysed`, `tdd-red-proven`, `spec-written`, `implementation-done`, `e2e-run`, `task-completed`, …), migration 10, performance 9 (`codebase-analysed`, `bottlenecks-identified`, `options-chosen`, `verification-done`, …), research 8 (`brief-written`, …)
+- **Purpose**: Versioned task-state shape; descriptive step slugs tracked in `orchestrator.completed_phases` with resume semantics
+- **Step slugs per workflow**:
+  - development — 13 (`codebase-analysed`, `tdd-red-proven`, `spec-written`, `implementation-done`, `e2e-run`, `task-completed`, …)
+  - migration — 10
+  - performance — 9 (`bottlenecks-identified`, `options-chosen`, `verification-done`, …)
+  - research — 8 (`brief-written`, …)
 - **Key Files**: `src/templates/orchestrator-state-*.yml`
 
 ### Build & Distribution
@@ -174,12 +211,18 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
                     | (FailFast mode)                           | (Report mode)
                     v                                           v
 +---------------------------------------+   +---------------------------------------+
-|  hooks-runtime.ts & runtime/*         |   |        tui/hooks-presenter.ts         |
+|     hooks-wrapper.ts & wrapper/*      |   |        tui/hooks-presenter.ts         |
 |---------------------------------------|   |---------------------------------------|
-| - process-executor.ts (spawn & flags) |   | - buildActiveHooksView()              |
-| - status-recorder.ts (atomic/debounce)|   | - statusLabelFor() / colorForStatus() |
-| - circuit-breaker.ts (loop guard)     |   | - formatHookRunSummary/LogsMessage()  |
+| - payload-builder.ts (stdin JSON)     |   | - buildActiveHooksView()              |
+| - hook-run-executor.ts (run driver)   |   | - statusLabelFor() / colorForStatus() |
+| - event-run-serializer.ts (serialize) |   | - formatHookRunSummary/LogsMessage()  |
+| - run-operations.ts (run state)       |   |                                       |
+| - process-executor.ts (spawn & flags) |   |                                       |
+| - stream-reader.ts (4 MB cap)         |   |                                       |
+| - status-recorder.ts (atomic/debounce)|   |                                       |
+| - circuit-breaker.ts (loop guard)     |   |                                       |
 | - failure-policy.ts (abort cooldown)  |   |                                       |
+| - hook-failure-tracker.ts (dedup)     |   |                                       |
 +-------------------+-------------------+   +--------+--------------------+---------+
                     |                                |                    |
           writes / appends                           |                    |
@@ -194,13 +237,15 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
 | - owflow-hooks-latest-*.jsonl (link)  | +---------+----------+ +---------+----------+
 +-------------------+-------------------+           |                      |
                     ^                               |                      |
-         path resolution & readers                  |                      |
+          path resolution, writers & readers        |                      |
                     |                               |                      |
 +-------------------+-------------------+           |                      |
-|        hooks-persistence.ts           |           |                      |
+|      hooks-persistence.ts (write)     |           |                      |
+|      hooks-log-reader.ts (read)       |           |                      |
 |---------------------------------------|           |                      |
 | - resolveHooksStatusFile() / LogFile()|           |                      |
 | - resolveHooksLatestSymlink()         |           |                      |
+| - appendWithRotation() / crash logs   |           |                      |
 | - readHookStatusSnapshot()            |           |                      |
 | - readHookLogRecords() (tail slice)   |           |                      |
 | - readSessionLatestLogs() / HookLogs()|           |                      |
@@ -213,12 +258,26 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
 |                                     tui.ts                                        |
 |-----------------------------------------------------------------------------------|
 | - Registers "sidebar_content" slot in OpenCode TUI                                |
-| - 200ms polling tick (detects status file changes, updates active dialog & sidebar)|
-| - Routes click events to openHookLogPopup()                                       |
+| - Delegates to src/tui/: hooks-polling.ts (200ms status tick), hooks-sidebar.ts,  |
+|   hooks-dialogs.ts (openHookLogPopup() on click) with support modules             |
 +-----------------------------------------------------------------------------------+
 ```
 
-Note: `hooks-diagnostics.ts` (`renderSnapshot`, `interpreterLabel`) provides console reporting for plugin startup banners (`src/index.ts`) rather than direct TUI rendering. Subprocess execution in `src/hooks/runtime/` isolates process spawning (`process-executor.ts`), atomic status/log persistence (`status-recorder.ts`), failure suppression (`circuit-breaker.ts`), and abort policy enforcement (`failure-policy.ts`).
+Note:
+
+- `hooks-diagnostics.ts` (`renderSnapshot`, `interpreterLabel`) — console reporting for plugin startup banners (`src/index.ts`), not direct TUI rendering
+- `src/hooks/wrapper/` — run orchestration:
+  - `payload-builder.ts` — builds the stdin payload
+  - `hook-run-executor.ts` + `run-operations.ts` — drive each hook run
+  - `event-run-serializer.ts` — serializes one in-flight run per event
+- `src/hooks/runtime/` — isolated subsystems:
+  - `process-executor.ts` + `stream-reader.ts` — process spawning and stream capture
+  - `status-recorder.ts` — atomic status/log persistence
+  - `circuit-breaker.ts` + `hook-failure-tracker.ts` — failure suppression
+  - `failure-policy.ts` — abort policy enforcement
+- `src/tui/` — sidebar and dialog rendering:
+  - `hooks-sidebar.ts` + `hooks-sidebar-row.ts` — sidebar rows
+  - `hooks-dialogs.ts` + `hooks-dialogs-bodies.ts` / `hooks-dialogs-records.ts` — popups
 
 ## External Integrations
 - **OpenCode host runtime** — plugin config, hooks, tools, skill/agent/command registration
@@ -239,4 +298,4 @@ Not applicable. Structured persistence is YAML state files validated structurall
 No containers or cloud infrastructure. Deployment is `npm publish` guarded by `prepack` → `bun run build` (rm dist → type-check → tests → copy markdowns). Local development installs via `bun run local-install` (`opencode plugin "$(pwd)" --global --force`).
 
 ---
-*Based on codebase analysis performed 2026-10-05*
+*Based on codebase analysis performed 2026-12-03*

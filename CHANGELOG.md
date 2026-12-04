@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-04
+
+### Changed
+
+- **Full-codebase refactor under strict ESLint enforcement (28 → 41 source modules)** — the entire `src/` tree was reworked to comply with the 0.7.1 flat-config rules (size/complexity caps, DI-mandated environment access, strict equality), staged as phase 0 (env seam + kebab-case scaffolding), phase 1 (utils/types), phase 2 (hooks, with lint-config hardening), then per-area passes over the TUI, utils, tools, and scripts/configuration, and a finalisation pass. No behavior change: registered tool names, hook contracts, and the `.`/`./tui` entrypoints are unchanged.
+  - New `src/utils/environment-config.ts` — typed, injectable environment configuration (`EnvironmentConfig` with `createTestEnvironmentConfig` overrides) as the single sanctioned `process.env` read point, backing the flat-config ban on direct environment access.
+  - Hooks dispatch decomposed into `src/hooks/wrapper/` (`payload-builder.ts`, `hook-run-executor.ts`, `event-run-serializer.ts`, `run-operations.ts`), orchestrating focused `src/hooks/runtime/` subsystems (`circuit-breaker.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `process-executor.ts`, `status-recorder.ts`, `stream-reader.ts`).
+  - TUI rendering split into `src/tui/` (`hooks-polling.ts`, `hooks-sidebar.ts` + row renderer, `hooks-dialogs.ts` + body/record support modules, `hooks-presenter.ts`, `primitives.ts`).
+  - Hook log reading isolated in `hooks-log-reader.ts` (bounded tail-slice reads with mtime/size caching).
+  - Tool files renamed kebab-case (`file-util.ts` → `file-utility.ts`, etc.); registered tool names unchanged.
+- **Two-pass type-check gate** — `bun run type-check` now runs `bun tsc` (sources, strict, emitting ESM + `.d.ts` to `dist/`) followed by `bun tsc -p src/__tests__/tsconfig.json` (tests, `noEmit`), so the CLI gate covers tests as well as sources.
+- Project documentation (`.owflow/docs/project/*`) refreshed to the decomposed layout.
+
 ## [0.7.1] - 2026-11-13
 
 ### Added

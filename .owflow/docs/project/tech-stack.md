@@ -8,7 +8,7 @@ This document describes the technology choices and rationale for owflow, an Open
 
 ### TypeScript 5 (peer `^5`)
 
-- **Usage**: ~100% of source code (`src/`, 28 modules)
+- **Usage**: ~100% of source code (`src/`, 41 modules excluding tests)
 - **Rationale**: The OpenCode plugin API is typed; strict typing protects a logic-heavy registration and state-machine layer; declarations (`dist/index.d.ts`, `dist/tui.d.ts`) are emitted alongside ESM JavaScript
 - **Key Features Used**: ESM (`"type": "module"`, NodeNext resolution, explicit `.js` import extensions), `declaration`, `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `verbatimModuleSyntax`, `import type`
 
@@ -100,22 +100,29 @@ npm registry (distribution). No hosted service, database, or cloud infrastructur
 
 ### Linting & Formatting
 
-None enforced (no ESLint/Prettier/EditorConfig). Style is manual and consistent: 2-space indent, double quotes, semicolons, trailing commas.
+- **ESLint 10** (`eslint.config.mjs`, flat config) — presets: `@eslint/js`, `typescript-eslint`, `sonarjs`, `unicorn`, `security`; `noInlineConfig: true` forbids `eslint-disable` comments
+- **Architecture rules** — `no-restricted-syntax` bans direct `process.env` access (dependency injection mandated); `unicorn/filename-case` enforces kebab-case filenames
+- **Size/complexity caps** — `max-params: 2`, `max-lines-per-function: 50`, `max-lines: 250`, `complexity: 10`, `max-depth: 4`, `max-statements: 20`, `max-classes-per-file: 1`, `id-length` (min 2), `eqeqeq`, `@typescript-eslint/no-magic-numbers` (0/1/-1 ignored)
+- **Prettier** (`.prettierrc`) — 2-space indent, single quotes, semicolons, trailing commas, 150 print width; run via `bun run prettify`
+- **Scripts** — `lint` (`eslint .`), `lint:fix`, `lint:file`; lint is a separate gate, not part of `bun run build`
+- **Dogfooded guard hooks** (`.owflow/hooks/`) — `tool-execute-after.sh` auto-lints modified source files (stateful attempt tracking, escalation on the 3rd failure); `tool-execute-before.sh` blocks edits to `eslint.config.mjs`
 
 ### Type Checking
 
-`bun tsc` with strict settings; tests are excluded from emit via tsconfig and have a nested `tsconfig.json` (`noEmit`) for editor support.
+`bun run type-check` runs two passes: `bun tsc` (root project, strict, emits to `dist/`) followed by `bun tsc -p src/__tests__/tsconfig.json` (tests, `noEmit`), so the CLI gate covers tests as well as sources.
 
 ## Key Dependencies
 
-| Dependency            | Version         | Role                                                |
-| --------------------- | --------------- | --------------------------------------------------- |
-| `@opencode-ai/plugin` | `^1.18.4`       | Plugin API, tool factory, lifecycle types           |
-| `gray-matter`         | `^4.0.3`        | YAML frontmatter parsing for skills/agents/commands |
-| `yaml`                | `^2.4.1`        | Parse/stringify orchestrator state and templates    |
-| `@types/bun`          | `^1.3.13` (dev) | Bun API types for tests and tooling                 |
+| Dependency            | Version          | Role                                                |
+| --------------------- | ---------------- | --------------------------------------------------- |
+| `@opencode-ai/plugin` | `^1.18.4`        | Plugin API, tool factory, lifecycle types           |
+| `gray-matter`         | `^4.0.3`         | YAML frontmatter parsing for skills/agents/commands |
+| `yaml`                | `^2.4.1`         | Parse/stringify orchestrator state and templates    |
+| `eslint` + plugins    | `^10.14.0` (dev) | Lint gate (see `eslint.config.mjs`)                 |
+| `prettier`            | `^3.9.10` (dev)  | Formatting (`.prettierrc`)                          |
+| `@types/bun`          | `^1.3.13` (dev)  | Bun API types for tests and tooling                 |
 
-Minimal dependency surface is a deliberate design principle — 3 runtime dependencies.
+Minimal **runtime** dependency surface is a deliberate design principle — 3 runtime dependencies; the lint/format stack lives entirely in devDependencies.
 
 ## Version Management
 
@@ -127,5 +134,5 @@ Not applicable — modern stack throughout (Bun >= 1.3, TypeScript 5). Type decl
 
 ---
 
-_Last Updated_: 2026-11-11
-_Auto-detected_: languages, versions, dependencies, build/test tooling, absence of CI/linting/containers, distribution model — all from repository inspection
+_Last Updated_: 2026-12-03
+_Auto-detected_: languages, versions, dependencies, build/test/lint tooling, absence of CI/containers, distribution model — all from repository inspection

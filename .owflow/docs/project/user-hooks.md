@@ -2,7 +2,22 @@
 
 ## Overview
 
-owflow exposes OpenCode's lifecycle events to the host project as git-style script hooks. Every regular file in `<project>/.owflow/hooks/` is validated at plugin initialization and dispatched through owflow's hook handlers — first the built-in destructive-command guard, then the project's scripts. Discovery and validation live in `src/hooks/hooks-registry.ts`, reporting in `src/hooks/hooks-diagnostics.ts`, and runtime log readers in `src/hooks/hooks-persistence.ts`. Subprocess execution and lifecycle dispatch in `src/hooks/hooks-runtime.ts` are decomposed into modular subsystems under `src/hooks/runtime/` (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`); the TUI (`src/tui.ts`) provides the interactive surface.
+owflow exposes OpenCode's lifecycle events to the host project as git-style script hooks. Every regular file in `<project>/.owflow/hooks/` is validated at plugin initialization and dispatched through owflow's hook handlers — built-in guards first, then the project's scripts.
+
+- `src/hooks/hooks-registry.ts` — discovery and validation
+- `src/hooks/hooks-diagnostics.ts` — reporting
+- `src/hooks/hooks-persistence.ts` — status/log persistence
+- `src/hooks/hooks-log-reader.ts` — runtime log readers
+- `src/hooks/hooks-wrapper.ts` — subprocess execution and lifecycle dispatch, decomposed into:
+  - `src/hooks/wrapper/` — run orchestration (`payload-builder.ts`, `hook-run-executor.ts`, `event-run-serializer.ts`, `run-operations.ts`)
+  - `src/hooks/runtime/` — focused subsystems (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`)
+- `src/tui.ts` → `src/tui/` — interactive surface (sidebar, dialogs, polling)
+
+This repository dogfoods the channel with three hook scripts of its own:
+
+- `session-idle.sh`
+- `tool-execute-before.sh` — protects `eslint.config.mjs` from edits
+- `tool-execute-after.sh` — auto-lints modified source files
 
 ## Discovery and Naming
 
@@ -29,7 +44,7 @@ All 16 lifecycle events and 32 host events are fail-closed hooks:
 
 - **Per-Hook Log Isolation**: Runtime logs are partitioned into flat per-hook files (`owflow-hook-logs-<workspace-hash>-<hook-name>.jsonl`), preventing high-frequency hooks from evicting lower-frequency hooks. A workspace-scoped symlink (`owflow-hooks-latest-<workspace-hash>.jsonl`) links to the most recently written hook log file.
 - **Audit Log Deduplication**: `StatusRecorder` tracks written `(runId:status)` pairs in a bounded Set (1,000 entries). Consecutive runs in the same session each produce distinct audit log lines, while duplicate writes of the same run state are prevented.
-- **Bounded Tail Log Reader**: `readHookLogRecords` bounds file reads to the trailing 256 KB slice (`MAX_LOG_TAIL_READ_BYTES`) via file descriptors (`O_RDONLY | O_NOFOLLOW`), discarding leading partial lines and caching parsed records by file `mtimeMs` and `size`.
+- **Bounded Tail Log Reader**: `readHookLogRecords` (`src/hooks/hooks-log-reader.ts`) bounds file reads to the trailing 256 KB slice (`MAX_LOG_TAIL_READ_BYTES`) via file descriptors (`O_RDONLY | O_NOFOLLOW`), discarding leading partial lines and caching parsed records by file `mtimeMs` and `size`.
 - **Atomic & Debounced Status Snapshots**: `StatusRecorder` writes the TUI snapshot (`owflow-hooks-<workspace-hash>.json`) via atomic temporary file rename (`<file>.<pid>.tmp`). Transient `PENDING` states are debounced with a trailing 50ms `.unref()` timer to eliminate disk thrashing, while terminal states (`SUCCESS`/`FAILURE`) and plugin shutdown (`dispose()`) flush immediately.
 
 ## Controls & Visibility
@@ -38,4 +53,4 @@ All 16 lifecycle events and 32 host events are fail-closed hooks:
 - `OWFLOW_HOOK_TIMEOUT_MS=<ms>`: opt-in per-hook execution timeout.
 - `OWFLOW_HOOKS_STATUS_FILE=<path>`: override path for status snapshot JSON (tests/debug).
 - `OWFLOW_HOOK_LOGS_FILE=<path>`: override path for hook runtime JSONL log file (tests/debug).
-- TUI **Active hooks** sidebar (`src/tui.ts`): polls `owflow-hooks-<hash>.json` for live status orbs (`Idle`, `In progress`, `Success`, `Error`) and opens session run details + captured `stderr`/`stdout` on click with lazy-loaded scrolling.
+- TUI **Active hooks** sidebar (`src/tui.ts`, polling via `src/tui/hooks-polling.ts`): polls `owflow-hooks-<hash>.json` every 200 ms for live status orbs (`Idle`, `In progress`, `Success`, `Error`) and opens session run details + captured `stderr`/`stdout` on click with lazy-loaded scrolling.
