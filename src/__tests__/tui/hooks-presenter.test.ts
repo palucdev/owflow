@@ -75,9 +75,7 @@ test('formatHookRunSummary should format a pending run with none placeholders', 
 
 test('formatHookRunSummary should format an idle run without timestamps', () => {
   const idleSummary = formatHookRunSummary(makeLogRecord({ status: HookRunState.IDLE, startedAt: 0, finishedAt: 0, durationMs: 0 }));
-  expect(idleSummary).toBe(
-    ['Event:  tool.execute.before', 'Status: Idle — 0 ms', 'Time:   none', 'Session: none', 'Exit:   none'].join('\n'),
-  );
+  expect(idleSummary).toBe(['Event:  tool.execute.before', 'Status: Idle — 0 ms', 'Time:   none', 'Session: none', 'Exit:   none'].join('\n'));
 });
 
 test('formatHookRunSummary should truncate the message to the requested character limit', () => {

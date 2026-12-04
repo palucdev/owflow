@@ -1,11 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-  hooksLocationLabel,
-  RESEARCH_DIRECTORY_NAME,
-  TASKS_DIRECTORY_NAME,
-  workflowRelativePath,
-} from '../../utils/workflow-paths.js';
+import { hooksLocationLabel, RESEARCH_DIRECTORY_NAME, TASKS_DIRECTORY_NAME, workflowRelativePath } from '../../utils/workflow-paths.js';
 
 test('workflowRelativePath joins single and multiple segments with forward slashes', () => {
   expect(workflowRelativePath()).toBe('.owflow');

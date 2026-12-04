@@ -161,9 +161,7 @@ export interface RegisterSidebarOptions {
   readonly config?: EnvironmentConfig;
 }
 
-export const hasRegisteredActiveHooksSidebar = async (
-  options: RegisterSidebarOptions
-): Promise<boolean> => {
+export const hasRegisteredActiveHooksSidebar = async (options: RegisterSidebarOptions): Promise<boolean> => {
   const { api, directory, loadSolid = loadSolidRuntime, config = createDefaultEnvironmentConfig() } = options;
 
   const solid = await loadSolid();
@@ -202,7 +200,7 @@ const tui = async (api: TuiPluginApi): Promise<void> => {
     console.warn('[owflow] workspace directory unavailable; cannot render the active hooks panel.');
     return;
   }
-  await hasRegisteredActiveHooksSidebar({api, directory});
+  await hasRegisteredActiveHooksSidebar({ api, directory });
 };
 
 export default { id: 'owflow', tui } satisfies TuiPluginModule;

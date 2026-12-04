@@ -2,14 +2,15 @@
 
 ## Current State
 
-- **Version**: 0.7.1 (pre-1.0)
+- **Version**: 0.7.2 (pre-1.0)
 - **Key Features**:
   - 4 workflow types (development, research, performance, migration); 51 skills (46 user-invocable, 5 internal); 23 subagents; 52 commands (6 maintained, 46 synthesized from skill frontmatter)
   - 2 custom tools (`verify_template`, `fork_task`); destructive-command guard
   - user hooks wrapper — `.owflow/hooks/` `.sh`/`.ps1` subprocess scripts digested and dispatched guard-first, always-on TUI Active hooks sidebar panel
   - task state machine with resume semantics; `.owflow/docs/` standards management
 - **Recent Updates**:
-  - 0.7.1 — strict ESLint enforcement (flat config, 5 presets; size/complexity caps; `process.env` banned in favour of DI; `noInlineConfig`) and full-codebase refactor (28 → 41 modules): hooks dispatch decomposed into `src/hooks/wrapper/`, log readers split to `hooks-log-reader.ts`, TUI rendering split into `src/tui/`, tool files renamed kebab-case (registered names unchanged), two-pass type-check gate, dogfooded `.owflow/hooks/` lint-guard scripts
+  - 0.7.2 — full-codebase refactor under strict ESLint enforcement (28 → 41 modules): hooks dispatch decomposed into `src/hooks/wrapper/` + `src/hooks/runtime/`, log readers split to `hooks-log-reader.ts`, TUI rendering split into `src/tui/`, tool files renamed kebab-case (registered names unchanged), injectable environment config, two-pass type-check gate
+  - 0.7.1 — strict ESLint enforcement (flat config, 5 presets; size/complexity caps; `process.env` banned in favour of DI; `noInlineConfig`); dogfooded `.owflow/hooks/` lint-guard scripts
   - 0.7.0 — `.owflow/hooks/` user hooks wrapper (`.sh`/`.ps1` subprocess scripts dispatched guard-first; always-on TUI Active hooks sidebar with live runtime status and run-detail/logs popups)
   - 0.6.1 — file-first `diagrams-mermaid` theming
   - 0.6.0 — performance orchestrator split into 6 `performance-*` subskills (9 descriptive slugs; dispatcher trimmed 437 → 267 lines)

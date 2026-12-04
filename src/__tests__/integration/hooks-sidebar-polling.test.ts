@@ -16,7 +16,8 @@ const workspaceHarness = createWorkspaceHarness('tui-sidebar-polling');
 const mockStatusPolling = (statusFile: string): void => {
   const realSetInterval = setInterval;
   spyOn(hookLogs, 'resolveHooksStatusFile').mockReturnValue(statusFile);
-  spyOn(globalThis, 'setInterval').mockImplementation(((callback: TimerHandler) => realSetInterval(callback, POLL_INTERVAL_MS)) as typeof setInterval);
+  spyOn(globalThis, 'setInterval').mockImplementation(((callback: TimerHandler) =>
+    realSetInterval(callback, POLL_INTERVAL_MS)) as typeof setInterval);
 };
 
 beforeEach(() => {
@@ -36,7 +37,7 @@ test('should update status from the status file and stop polling after dispose',
   const { runtime } = makeSolid();
 
   mockStatusPolling(statusFile);
-  await registerActiveHooksSidebar({api, directory: temporaryDirectory, loadSolid: async () => runtime});
+  await registerActiveHooksSidebar({ api, directory: temporaryDirectory, loadSolid: async () => runtime });
 
   const rendered = renderSidebarSlot({ slots });
   expect(collectText(rendered)).toContain('Idle');
@@ -63,7 +64,7 @@ test('should deregister disposed handles on slot unmount and prevent memory accu
   const { runtime, triggerCleanup } = makeSolid();
 
   mockStatusPolling(statusFile);
-  await registerActiveHooksSidebar({api, directory: temporaryDirectory, loadSolid: async () => runtime});
+  await registerActiveHooksSidebar({ api, directory: temporaryDirectory, loadSolid: async () => runtime });
 
   const rendered1 = renderSidebarSlot({ slots, sessionID: 's1' });
   expect(collectText(rendered1)).toContain('Idle');
@@ -84,7 +85,7 @@ test('should dispose all active handles when the api lifecycle onDispose fires',
   const { api, slots, disposeCallbacks } = makeFakeApi(temporaryDirectory);
   const { runtime } = makeSolid();
 
-  await registerActiveHooksSidebar({api, directory: temporaryDirectory, loadSolid: async () => runtime});
+  await registerActiveHooksSidebar({ api, directory: temporaryDirectory, loadSolid: async () => runtime });
 
   const rendered = renderSidebarSlot({ slots, sessionID: 's1' });
   expect(collectText(rendered)).toContain('Idle');

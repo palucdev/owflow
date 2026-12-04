@@ -2,7 +2,15 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { createForkWorkspaceHarness, createSourceTask, forkFromSource, ISO_DATE_LENGTH, makeOrchestratorSection, makeSourceTaskState, readForkState } from './fork-task-fixtures.js';
+import {
+  createForkWorkspaceHarness,
+  createSourceTask,
+  forkFromSource,
+  ISO_DATE_LENGTH,
+  makeOrchestratorSection,
+  makeSourceTaskState,
+  readForkState,
+} from './fork-task-fixtures.js';
 
 const workspaceHarness = createForkWorkspaceHarness();
 
