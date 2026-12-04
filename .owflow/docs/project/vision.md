@@ -25,4 +25,12 @@ AI coding assistants are powerful but unstructured: without a disciplined proces
 
 ## Evolution
 
-The project began as a single development orchestrator (0.1.0) and has evolved into a composable skill architecture. Each minor release since 0.3.0 decomposed one monolithic orchestrator into a family of standalone subskills: development (0.3.0), research (0.4.2), migration (0.5.0), and performance (0.6.0); 0.7.0 added the `.owflow/hooks/` user hooks wrapper; 0.7.1 introduced strict ESLint enforcement and refactored the codebase into 41 focused modules to comply. Release 0.4.3 replaced 30 static command wrappers with runtime synthesis from skill frontmatter, and `CHANGELOG.md` now records the semver history from 0.1.0 to 0.7.1. All four workflows share the same shape: a routing dispatcher, standalone subskills, and an autonomous `goal-*` wrapper over one state file per task — plus quick lanes (`--quick`, `dev-bugfix`) and a shared orchestrator framework codifying gate contracts and delegation rules. The direction is clear: more workflows, finer-grained steps, and stronger deterministic guarantees — while keeping skills as the single source of truth.
+The project began as a single development orchestrator (0.1.0) and has evolved into a composable skill architecture:
+
+- Each minor release since 0.3.0 decomposed one monolithic orchestrator into standalone subskills — development (0.3.0), research (0.4.2), migration (0.5.0), performance (0.6.0)
+- 0.4.3 — 30 static command wrappers replaced with runtime synthesis from skill frontmatter
+- 0.7.0 — `.owflow/hooks/` user hooks wrapper
+- 0.7.1 — strict ESLint enforcement; codebase refactored into 41 focused modules
+- `CHANGELOG.md` records the full semver history from 0.1.0 to 0.7.1
+
+All four workflows share the same shape: a routing dispatcher, standalone subskills, and an autonomous `goal-*` wrapper over one state file per task — plus quick lanes (`--quick`, `dev-bugfix`) and a shared orchestrator framework codifying gate contracts and delegation rules. The direction is clear: more workflows, finer-grained steps, and stronger deterministic guarantees — while keeping skills as the single source of truth.

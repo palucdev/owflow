@@ -3,8 +3,19 @@
 ## Current State
 
 - **Version**: 0.7.1 (pre-1.0)
-- **Key Features**: 4 workflow types (development, research, performance, migration); 51 skills (46 user-invocable, 5 internal); 23 subagents; 52 commands (6 maintained, 46 synthesized from skill frontmatter); 2 custom tools (`verify_template`, `fork_task`); destructive-command guard; user hooks wrapper (`.owflow/hooks/` `.sh`/`.ps1` subprocess scripts digested and dispatched with guard-first ordering, always-on TUI Active hooks sidebar panel); task state machine with resume semantics; `.owflow/docs/` standards management
-- **Recent Updates**: 0.7.1 introduced strict ESLint enforcement (flat config with `@eslint/js`, `typescript-eslint`, `sonarjs`, `unicorn`, and `security` presets; size/complexity caps — 2 params, 50 lines per function, 250 lines per file, complexity 10; lint-banned direct `process.env` access in favour of DI; `noInlineConfig` forbids suppression comments) and refactored the whole codebase (28 → 41 modules) to comply: hooks dispatch decomposed into `src/hooks/wrapper/` with log readers split to `hooks-log-reader.ts`, TUI rendering split into `src/tui/` modules, tool files renamed to kebab-case (registered tool names unchanged), a two-pass type-check gate covering tests, and dogfooded `.owflow/hooks/` lint-guard scripts; 0.7.0 added the `.owflow/hooks/` user hooks wrapper (`.sh`/`.ps1` subprocess scripts dispatched through owflow's handlers guard-first, always-on TUI Active hooks sidebar panel with live runtime status and click-to-open run-detail/logs popups); 0.6.1 added file-first `diagrams-mermaid` theming; 0.6.0 split the performance orchestrator into 6 `performance-*` subskills (state re-keyed to 9 descriptive slugs, dispatcher trimmed 437 → 267 lines); 0.5.0 split migration into 8 subskills and introduced project docs under `.owflow/docs/`; 0.4.3 replaced 30 static command wrappers with runtime synthesis from skill frontmatter; 0.4.2 split research. All four workflows now share the dispatcher + subskill + `goal-*` architecture.
+- **Key Features**:
+  - 4 workflow types (development, research, performance, migration); 51 skills (46 user-invocable, 5 internal); 23 subagents; 52 commands (6 maintained, 46 synthesized from skill frontmatter)
+  - 2 custom tools (`verify_template`, `fork_task`); destructive-command guard
+  - user hooks wrapper — `.owflow/hooks/` `.sh`/`.ps1` subprocess scripts digested and dispatched guard-first, always-on TUI Active hooks sidebar panel
+  - task state machine with resume semantics; `.owflow/docs/` standards management
+- **Recent Updates**:
+  - 0.7.1 — strict ESLint enforcement (flat config, 5 presets; size/complexity caps; `process.env` banned in favour of DI; `noInlineConfig`) and full-codebase refactor (28 → 41 modules): hooks dispatch decomposed into `src/hooks/wrapper/`, log readers split to `hooks-log-reader.ts`, TUI rendering split into `src/tui/`, tool files renamed kebab-case (registered names unchanged), two-pass type-check gate, dogfooded `.owflow/hooks/` lint-guard scripts
+  - 0.7.0 — `.owflow/hooks/` user hooks wrapper (`.sh`/`.ps1` subprocess scripts dispatched guard-first; always-on TUI Active hooks sidebar with live runtime status and run-detail/logs popups)
+  - 0.6.1 — file-first `diagrams-mermaid` theming
+  - 0.6.0 — performance orchestrator split into 6 `performance-*` subskills (9 descriptive slugs; dispatcher trimmed 437 → 267 lines)
+  - 0.5.0 — migration split into 8 subskills; project docs under `.owflow/docs/`
+  - 0.4.3 — 30 static command wrappers replaced with runtime synthesis from skill frontmatter
+  - 0.4.2 — research split; all four workflows now share the dispatcher + subskill + `goal-*` architecture
 
 ## Planned Enhancements (Next 3-6 Months)
 

@@ -70,7 +70,16 @@ Fires after context compaction. Injects a reminder to re-read `orchestrator-stat
 
 ### User Hooks Wrapper (`.owflow/hooks/`)
 
-Host-project hook scripts are digested at plugin initialization (strict and fail-fast: the directory may contain only hook scripts, and each hook name in exactly one format) and dispatched through owflow's handlers, guard-first. Discovery and validation live in `src/hooks/hooks-registry.ts`, reporting in `src/hooks/hooks-diagnostics.ts`, status/log persistence in `src/hooks/hooks-persistence.ts`, and runtime log readers in `src/hooks/hooks-log-reader.ts`. Subprocess execution and lifecycle dispatch in `src/hooks/hooks-wrapper.ts` are decomposed into run-orchestration subsystems under `src/hooks/wrapper/` (`payload-builder.ts`, `hook-run-executor.ts`, `event-run-serializer.ts`, `run-operations.ts`) and focused modular subsystems under `src/hooks/runtime/` (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`); `src/tui.ts` (TUI) delegates the interactive surface to `src/tui/` modules (`hooks-polling.ts`, `hooks-sidebar.ts`, `hooks-dialogs.ts`, and their support modules).
+Host-project hook scripts are digested at plugin initialization (strict and fail-fast: the directory may contain only hook scripts, and each hook name in exactly one format) and dispatched through owflow's handlers, guard-first.
+
+- `src/hooks/hooks-registry.ts` — discovery and validation
+- `src/hooks/hooks-diagnostics.ts` — reporting
+- `src/hooks/hooks-persistence.ts` — status/log persistence
+- `src/hooks/hooks-log-reader.ts` — runtime log readers
+- `src/hooks/hooks-wrapper.ts` — subprocess execution and lifecycle dispatch, decomposed into:
+  - `src/hooks/wrapper/` — run orchestration (`payload-builder.ts`, `hook-run-executor.ts`, `event-run-serializer.ts`, `run-operations.ts`)
+  - `src/hooks/runtime/` — focused subsystems (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`)
+- `src/tui.ts` (TUI) — delegates the interactive surface to `src/tui/` modules (`hooks-polling.ts`, `hooks-sidebar.ts`, `hooks-dialogs.ts`, and their support modules)
 
 - Scripts are named `kebab-event.ext` (`tool-execute-before.sh` → `tool.execute.before`) and run as subprocesses; supported extensions are `.sh` (via `bash`) and `.ps1` (via `pwsh`/`powershell.exe` with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`).
 - A stem may also name a v1 host event (`session-idle.sh` → `session.idle`). These fire only for their matching `event.type` via the single `event` hook, and accept the pinned `HOST_EVENT_NAMES` set (32 events); v2-only `session.next.*` names are rejected.

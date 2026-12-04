@@ -2,7 +2,22 @@
 
 ## Overview
 
-owflow exposes OpenCode's lifecycle events to the host project as git-style script hooks. Every regular file in `<project>/.owflow/hooks/` is validated at plugin initialization and dispatched through owflow's hook handlers — first the built-in destructive-command guard, then the project's scripts. Discovery and validation live in `src/hooks/hooks-registry.ts`, reporting in `src/hooks/hooks-diagnostics.ts`, status/log persistence in `src/hooks/hooks-persistence.ts`, and runtime log readers in `src/hooks/hooks-log-reader.ts`. Subprocess execution and lifecycle dispatch in `src/hooks/hooks-wrapper.ts` are decomposed into run-orchestration subsystems under `src/hooks/wrapper/` (`payload-builder.ts`, `hook-run-executor.ts`, `event-run-serializer.ts`, `run-operations.ts`) and modular subsystems under `src/hooks/runtime/` (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`); the TUI (`src/tui.ts`, delegating to `src/tui/`) provides the interactive surface. This repository dogfoods the channel with three hook scripts of its own: `session-idle.sh`, `tool-execute-before.sh` (protects `eslint.config.mjs` from edits), and `tool-execute-after.sh` (auto-lints modified source files).
+owflow exposes OpenCode's lifecycle events to the host project as git-style script hooks. Every regular file in `<project>/.owflow/hooks/` is validated at plugin initialization and dispatched through owflow's hook handlers — built-in guards first, then the project's scripts.
+
+- `src/hooks/hooks-registry.ts` — discovery and validation
+- `src/hooks/hooks-diagnostics.ts` — reporting
+- `src/hooks/hooks-persistence.ts` — status/log persistence
+- `src/hooks/hooks-log-reader.ts` — runtime log readers
+- `src/hooks/hooks-wrapper.ts` — subprocess execution and lifecycle dispatch, decomposed into:
+  - `src/hooks/wrapper/` — run orchestration (`payload-builder.ts`, `hook-run-executor.ts`, `event-run-serializer.ts`, `run-operations.ts`)
+  - `src/hooks/runtime/` — focused subsystems (`circuit-breaker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `stream-reader.ts`)
+- `src/tui.ts` → `src/tui/` — interactive surface (sidebar, dialogs, polling)
+
+This repository dogfoods the channel with three hook scripts of its own:
+
+- `session-idle.sh`
+- `tool-execute-before.sh` — protects `eslint.config.mjs` from edits
+- `tool-execute-after.sh` — auto-lints modified source files
 
 ## Discovery and Naming
 

@@ -100,9 +100,12 @@ npm registry (distribution). No hosted service, database, or cloud infrastructur
 
 ### Linting & Formatting
 
-- **ESLint 10** (`eslint.config.mjs`, flat config) with `@eslint/js`, `typescript-eslint`, `eslint-plugin-sonarjs`, `eslint-plugin-unicorn`, and `eslint-plugin-security` presets on top. Custom rules enforce architecture and maintainability: `max-params: 2`, `max-lines-per-function: 50`, `max-lines: 250`, `complexity: 10`, `max-depth: 4`, `max-statements: 20`, `max-classes-per-file: 1`, `id-length` (min 2), `eqeqeq`, `@typescript-eslint/no-magic-numbers` (0/1/-1 ignored), `unicorn/filename-case` (kebab-case), and a `no-restricted-syntax` ban on direct `process.env` access (dependency injection mandated). `noInlineConfig: true` forbids `eslint-disable` comments.
-- **Prettier** (`.prettierrc`) — 2-space indent, single quotes, semicolons, trailing commas, 150 print width; run via `bun run prettify`.
-- **Scripts**: `lint` (`eslint .`), `lint:fix`, `lint:file`. Lint is a separate gate — it is not part of `bun run build`. This repo dogfoods its own hooks channel to keep files lint-clean: `.owflow/hooks/tool-execute-after.sh` auto-lints modified source files after tool execution (stateful attempt tracking, escalation on the 3rd failure), and `.owflow/hooks/tool-execute-before.sh` blocks edits to `eslint.config.mjs`.
+- **ESLint 10** (`eslint.config.mjs`, flat config) — presets: `@eslint/js`, `typescript-eslint`, `sonarjs`, `unicorn`, `security`; `noInlineConfig: true` forbids `eslint-disable` comments
+- **Architecture rules** — `no-restricted-syntax` bans direct `process.env` access (dependency injection mandated); `unicorn/filename-case` enforces kebab-case filenames
+- **Size/complexity caps** — `max-params: 2`, `max-lines-per-function: 50`, `max-lines: 250`, `complexity: 10`, `max-depth: 4`, `max-statements: 20`, `max-classes-per-file: 1`, `id-length` (min 2), `eqeqeq`, `@typescript-eslint/no-magic-numbers` (0/1/-1 ignored)
+- **Prettier** (`.prettierrc`) — 2-space indent, single quotes, semicolons, trailing commas, 150 print width; run via `bun run prettify`
+- **Scripts** — `lint` (`eslint .`), `lint:fix`, `lint:file`; lint is a separate gate, not part of `bun run build`
+- **Dogfooded guard hooks** (`.owflow/hooks/`) — `tool-execute-after.sh` auto-lints modified source files (stateful attempt tracking, escalation on the 3rd failure); `tool-execute-before.sh` blocks edits to `eslint.config.mjs`
 
 ### Type Checking
 
