@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-06
+
+### Added
+
+- **Per-row disable checkbox in the Active hooks TUI panel** — each Active hooks sidebar row now carries a `[x]`/`[ ]` checkbox that temporarily disables that user hook for the current session at runtime, with no restart. Unchecking writes a TUI-owned sibling disable file (`owflow-hooks-disabled-<workspace-hash>.json`, atomic temp+rename, `0o600`); the dispatcher re-reads it through an mtime+size-gated in-memory tracker before every dispatch (one `lstatSync` per dispatch) and suppresses the run with an observable `Disabled` no-op instead of spawning.
+  - Guard ordering: the disable check runs before the circuit breaker and is total — a throwing tracker or corrupt/missing/symlinked disable file fails toward running hooks exactly as before (fail-closed semantics preserved).
+  - Echo: suppressed dispatches record a `HookRunState.DISABLED` status entry (immediate snapshot flush, riding the existing 200 ms TUI poll) and a JSONL log record once per status transition; the detail dialog renders `Status: Disabled`, and DISABLED runs keep appending to the popup records.
+  - Session scoping: disables key by hook stem × session slot, with `global` as a distinct scope — a session row suppresses only that session's dispatches. Re-enabling via the same checkbox removes the entry and dispatches resume.
+  - UX: the checkbox sits between the hook name and status, seeds its glyph from the disable file at slot render, flips optimistically (surviving the next stale poll tick), shows a hollow status orb with the muted `Disabled` label, and its clicks never open the row's log popup (`stopPropagation`). Under `OWFLOW_HOOKS_DISABLED=1` the checkbox renders inert.
+  - New `OWFLOW_HOOKS_DISABLE_FILE` env override (path override for tests and manual debugging, beside `OWFLOW_HOOKS_STATUS_FILE`) plus a `HooksWrapperOptions.disableFile` DI option.
+  - New modules: `src/hooks/runtime/disable-tracker.ts` (server-side tracker), `src/tui/disable-file-store.ts` (atomic writer + slot-render read-back), and the shared schema decode `src/hooks/runtime/disable-document.ts`; 33 feature tests across unit and integration suites, coverage ≥ 0.8 per file.
+- **README feature documentation** — the TUI section, status list, and environment-variable table now document the checkbox, `Disabled`, the disable-file override, and the split-process override caveat; tmpdir default paths corrected to `opencode-<uid>/`.
+
 ## [0.7.2] - 2026-12-04
 
 ### Changed

@@ -4,9 +4,10 @@ import { HookEventName, toHookEventName, type EventName, type HookRunOptions, ty
 import { hooksDirectory } from '../utils/workflow-paths.js';
 import { scanHooks } from './hooks-registry.js';
 import { CircuitBreakerTracker } from './runtime/circuit-breaker.js';
+import { HookDisableTracker } from './runtime/disable-tracker.js';
 import { SessionAbortController } from './runtime/failure-policy.js';
 import { StatusRecorder } from './runtime/status-recorder.js';
-import { writeHookCrashLog } from './hooks-persistence.js';
+import { writeHookCrashLog, resolveHooksDisableFile } from './hooks-persistence.js';
 import { executeHookRun, type HookRunDependencies } from './wrapper/hook-run-executor.js';
 import { createEventRunSerializer } from './wrapper/event-run-serializer.js';
 import { buildStdinPayload as composeStdinPayload, eventTypeFrom, sessionIDFrom, type StdinPayloadOptions } from './wrapper/payload-builder.js';
@@ -49,6 +50,7 @@ class HooksWrapper {
   private readonly statusRecorder: StatusRecorder;
   private readonly abortController: SessionAbortController;
   private readonly circuitBreaker: CircuitBreakerTracker;
+  private readonly disableTracker: HookDisableTracker;
   private readonly activeProcesses: Set<ReturnType<typeof Bun.spawn>>;
   private readonly directory: string;
   private runCounter = 0;
@@ -59,6 +61,7 @@ class HooksWrapper {
     statusRecorder: this.statusRecorder,
     abortController: this.abortController,
     circuitBreaker: this.circuitBreaker,
+    disableTracker: this.disableTracker,
     activeProcesses: this.activeProcesses,
     workspace: this.directory,
   });
@@ -155,6 +158,7 @@ class HooksWrapper {
     });
     this.abortController = new SessionAbortController(options.endSession);
     this.circuitBreaker = new CircuitBreakerTracker();
+    this.disableTracker = new HookDisableTracker({ file: options.disableFile ?? resolveHooksDisableFile(directory) });
     this.activeProcesses = new Set<ReturnType<typeof Bun.spawn>>();
   }
 }

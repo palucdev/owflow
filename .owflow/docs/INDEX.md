@@ -36,7 +36,7 @@ Runtime plugin lifecycle (entry, config mutation, hooks, custom tools), markdown
 
 ### User Hooks (`project/user-hooks.md`)
 
-User hook extension channel: host-project `.owflow/hooks/` scripts digested at startup and dispatched through owflow's handlers guard-first; universal gate fail-closed semantics across all 16 lifecycle events and 32 host events; supported extensions and interpreters (`.sh`/`.ps1` subprocess scripts with PowerShell execution flags).
+User hook extension channel: host-project `.owflow/hooks/` scripts digested at startup and dispatched through owflow's handlers guard-first; universal gate fail-closed semantics across all 16 lifecycle events and 32 host events; supported extensions and interpreters (`.sh`/`.ps1` subprocess scripts with PowerShell execution flags); and the TUI **Active hooks** sidebar's per-row disable checkbox (session-scoped suppression with the `OWFLOW_HOOKS_DISABLE_FILE` override; dead-checkbox coexistence under `OWFLOW_HOOKS_DISABLED=1`).
 
 ---
 

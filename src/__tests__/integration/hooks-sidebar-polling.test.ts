@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { TimerHandler } from 'bun';
 import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
-import { collectText, findClickableByContent, makeFakeApi, makeSolid, renderSidebarSlot, wait, writeStatusSnapshot } from '../tui/primitives.js';
+import { writeStatusSnapshot } from '../tui/bridge-files.js';
+import { collectText, findClickableByContent, makeFakeApi, makeSolid, renderSidebarSlot, wait } from '../tui/primitives.js';
 import { createWorkspaceHarness } from '../tui/workspace.js';
 
 const POLL_INTERVAL_MS = 10;

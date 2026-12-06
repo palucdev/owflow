@@ -4,13 +4,18 @@ import path from 'node:path';
 import {
   appendWithRotation,
   getUserTmpDir as getUserTemporaryDirectory,
+  HookRunState,
+  readHookStatusSnapshot,
+  resolveHooksDisableFile,
   resolveHooksLatestSymlink,
   resolveHooksLogFile,
   resolveHooksStatusFile,
   workspaceKey,
   writeHookCrashLog,
 } from '../../hooks/hooks-persistence.js';
+import { createTestEnvironmentConfig } from '../../utils/environment-config.js';
 import { removeScratchDirectory } from '../fixtures/hooks/scratch-cleanup.js';
+import { writeStatusSnapshot } from '../tui/bridge-files.js';
 
 const ROTATION_MAX_BYTES = 20;
 const LARGE_LOG_BYTES = 50;
@@ -73,6 +78,41 @@ test('resolve path functions honor environment overrides', () => {
     else environment['OWFLOW_HOOKS_STATUS_FILE'] = previousStatus;
     if (previousLog === undefined) delete environment['OWFLOW_HOOK_LOGS_FILE'];
     else environment['OWFLOW_HOOK_LOGS_FILE'] = previousLog;
+  }
+});
+
+test('should resolve the disable file beside the status file in the user temp directory', () => {
+  const root = path.join(SCRATCH_ROOT, 'resolve-disable-default');
+  const config = createTestEnvironmentConfig({});
+
+  expect(resolveHooksDisableFile(root, config)).toBe(
+    path.join(getUserTemporaryDirectory(config), `owflow-hooks-disabled-${workspaceKey(root)}.json`),
+  );
+});
+
+test('should honor the OWFLOW_HOOKS_DISABLE_FILE override', () => {
+  const root = path.join(SCRATCH_ROOT, 'disable-env-override');
+  const previousDisable = environment['OWFLOW_HOOKS_DISABLE_FILE'];
+  const overrideDisable = path.join(SCRATCH_ROOT, 'override-disable.json');
+  environment['OWFLOW_HOOKS_DISABLE_FILE'] = overrideDisable;
+  try {
+    expect(resolveHooksDisableFile(root)).toBe(overrideDisable);
+  } finally {
+    if (previousDisable === undefined) delete environment['OWFLOW_HOOKS_DISABLE_FILE'];
+    else environment['OWFLOW_HOOKS_DISABLE_FILE'] = previousDisable;
+  }
+});
+
+test('should parse a DISABLED entry under the version-1 snapshot reader unchanged', () => {
+  const root = path.join(SCRATCH_ROOT, 'snapshot-disabled');
+  fs.mkdirSync(root, { recursive: true });
+  const statusFile = path.join(root, 'status.json');
+  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: HookRunState.DISABLED, startedAt: 1, sessionID: 'ses-123' });
+
+  const result = readHookStatusSnapshot(statusFile);
+  expect(result.kind).toBe('ok');
+  if (result.kind === 'ok') {
+    expect(result.snapshot.hooks['tool.execute.before']?.status).toBe(HookRunState.DISABLED);
   }
 });
 

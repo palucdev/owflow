@@ -1,6 +1,6 @@
-import type { HookRunState, HookRuntimeEntry } from '../types/hook-types.js';
+import { HookRunState, type HookRuntimeEntry } from '../types/hook-types.js';
 import { colorForStatus, statusLabelFor, type ActiveHookRow, type ActiveHooksView } from './hooks-presenter.js';
-import { populateSidebarRows } from './hooks-sidebar-row.js';
+import { populateSidebarRows, HOLLOW_ORB, UNCHECKED_GLYPH, type SidebarRowState } from './hooks-sidebar-row.js';
 import { createElementNode, type SidebarTheme, type SolidRuntime } from './primitives.js';
 
 export interface SidebarRenderHandle {
@@ -20,10 +20,12 @@ export interface SidebarMaterializeOptions {
   readonly notBefore?: number;
   readonly sessionID?: string;
   readonly initialStates?: ReadonlyMap<string, HookRunState>;
+  readonly onRowToggle?: (row: ActiveHookRow, shouldDisable: boolean) => void;
+  readonly initialDisabled?: ReadonlySet<string>;
 }
 
 interface UpdateContext {
-  readonly rows: ReadonlyMap<string, { readonly orb: unknown; readonly label: unknown }>;
+  readonly rows: ReadonlyMap<string, SidebarRowState>;
   readonly colors: Map<string, string>;
   readonly sessionStates: Map<string, HookRunState>;
   readonly solid: SolidRuntime;
@@ -55,6 +57,16 @@ const hasAppliedStatusStylesToRows = (context: UpdateContext): boolean => {
     }
     context.solid.setProp(nodes.orb, 'fg', colorForStatus(status, context.theme));
     context.solid.setProp(nodes.label, 'content', statusLabelFor(status));
+    if (status === HookRunState.DISABLED) {
+      // M-1: DISABLED transitions restyle the disable presentation and set the
+      // shared holder, but never write the stash (re-enable must not restore
+      // a 'Disabled' label).
+      context.solid.setProp(nodes.orb, 'content', HOLLOW_ORB);
+      context.solid.setProp(nodes.checkbox, 'content', UNCHECKED_GLYPH);
+      nodes.disable.current = true;
+    } else {
+      nodes.stash.current = statusLabelFor(status);
+    }
     context.colors.set(event, key);
     hasChanged = true;
   }
@@ -108,7 +120,7 @@ const setupDisposal = (maps: readonly { clear: () => void }[], solid: SolidRunti
 export const materializeSidebar = (options: SidebarMaterializeOptions): SidebarRenderHandle => {
   const { view, theme, solid, onRowClick, onRowHover, sessionID, notBefore = 0, isInteractive = false } = options;
 
-  const rows = new Map<string, { readonly orb: unknown; readonly label: unknown }>();
+  const rows = new Map<string, SidebarRowState>();
   const colors = new Map<string, string>();
   const sessionStates = new Map<string, HookRunState>(options.initialStates);
   const root = createElementNode({
@@ -132,6 +144,8 @@ export const materializeSidebar = (options: SidebarMaterializeOptions): SidebarR
     isDisposed,
     onRowClick,
     onRowHover,
+    onRowToggle: options.onRowToggle,
+    initialDisabled: options.initialDisabled,
   });
 
   const hasUpdatedStatusesWithSnapshot = createStatusUpdater({

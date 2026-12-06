@@ -6,6 +6,7 @@ export interface TemporaryWorkspace {
   readonly temporaryDirectory: string;
   readonly hooksDirectory: string;
   readonly statusFile: string;
+  readonly disableFile: string;
 }
 
 export interface WorkspaceHarness {
@@ -18,7 +19,12 @@ const createTemporaryWorkspace = (directoryPrefix: string): TemporaryWorkspace =
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), `owflow-${directoryPrefix}-test-`));
   const hooksDirectory = path.join(temporaryDirectory, '.owflow', 'hooks');
   fs.mkdirSync(hooksDirectory, { recursive: true });
-  return { temporaryDirectory, hooksDirectory, statusFile: path.join(temporaryDirectory, 'status.json') };
+  return {
+    temporaryDirectory,
+    hooksDirectory,
+    statusFile: path.join(temporaryDirectory, 'status.json'),
+    disableFile: path.join(temporaryDirectory, 'disabled.json'),
+  };
 };
 
 export const createWorkspaceHarness = (directoryPrefix: string): WorkspaceHarness => {
