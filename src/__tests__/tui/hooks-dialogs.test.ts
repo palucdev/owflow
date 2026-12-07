@@ -7,6 +7,7 @@ import { getActiveDialogHandle } from '../../tui/hooks-dialogs.js';
 import type { SolidRuntime } from '../../tui/primitives.js';
 import { HookRunState, type HookRunLogRecord } from '../../types/hook-types.js';
 import { writeStatusSnapshot } from './bridge-files.js';
+import { openDetailFor, openLogsFrom } from './hook-drivers.js';
 import {
   collectText,
   findClickableByContent,
@@ -14,8 +15,6 @@ import {
   makeFakeApi,
   makeLogRecord,
   makeSolid,
-  openDetailFor,
-  openLogsFrom,
   renderSidebarSlot,
   type FakeNode,
 } from './primitives.js';

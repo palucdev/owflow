@@ -1,28 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HookRunState } from '../../types/hook-types.js';
+import { HookRunState, type HookRuntimeEntry } from '../../types/hook-types.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { writeDisableEntry, removeDisableEntry } from '../../tui/disable-file-store.js';
-import { buildActiveHooksView } from '../../tui/hooks-presenter.js';
-import { materializeSidebar } from '../../tui/hooks-sidebar.js';
+import { buildActiveHooksView, type ActiveHookRow } from '../../tui/hooks-presenter.js';
+import { materializeSidebar, type SidebarMaterializeOptions, type SidebarRenderHandle } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig, type EnvironmentConfig } from '../../utils/environment-config.js';
 import { writeDisableFile } from '../tui/bridge-files.js';
-import { findNestedClickableByContent, toggleCheckboxFor } from '../tui/checkbox-drivers.js';
-import {
-  collectText,
-  findClickableByContent,
-  makeFakeApi,
-  makeSolid,
-  noop,
-  openDetailFor,
-  renderSidebarSlot,
-  THEME,
-  type FakeNode,
-} from '../tui/primitives.js';
+import { findHookButton, findHookContainer, openDetailFor, toggleHookFor } from '../tui/hook-drivers.js';
+import { collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot, THEME, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness, type TemporaryWorkspace } from '../tui/workspace.js';
 
 const SESSION_SLOT = 'ses-slot';
+const HOOK_NAME = 'tool-execute-before';
+const HOOK_EVENT = 'tool.execute.before';
 const SUCCESS_STARTED_AT = 1000;
 const DISABLED_STARTED_AT = 2000;
 
@@ -30,7 +22,7 @@ const workspaceHarness = createWorkspaceHarness('tui-sidebar-disable');
 
 const writeToolExecuteBeforeHook = (): void => {
   const { hooksDirectory } = workspaceHarness.workspace();
-  fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
+  fs.writeFileSync(path.join(hooksDirectory, `${HOOK_NAME}.sh`), '');
 };
 
 beforeEach(() => {
@@ -60,223 +52,245 @@ const registerSidebarWith = async (config: EnvironmentConfig) => {
 const readDisableDocument = (file: string): { version: number; disables: Record<string, string[]> } =>
   JSON.parse(fs.readFileSync(file, 'utf8')) as { version: number; disables: Record<string, string[]> };
 
-describe('checkbox toggle interaction', () => {
-  test("should toggle the checkbox without opening the row's log popup", async () => {
+// Two named actions instead of a boolean-selector callback (sonarjs rule);
+// the delegating onRowToggle arrow lives inline in makeSidebarHandle — the
+// exempt on[A-Z] property position, mirroring the production wiring in tui.ts.
+const disableWritesFor = (disableFile: string) => ({
+  write: (row: ActiveHookRow) => writeDisableEntry({ file: disableFile, stem: row.name, scope: SESSION_SLOT }),
+  remove: (row: ActiveHookRow) => removeDisableEntry({ file: disableFile, stem: row.name, scope: SESSION_SLOT }),
+});
+
+type HandleOverrides = Partial<Pick<SidebarMaterializeOptions, 'initialStates' | 'initialDisabled'>>;
+
+const makeSidebarHandle = (overrides: HandleOverrides = {}): SidebarRenderHandle => {
+  const { temporaryDirectory, disableFile } = workspaceHarness.workspace();
+  const writes = disableWritesFor(disableFile);
+  return materializeSidebar({
+    view: buildActiveHooksView(temporaryDirectory),
+    theme: THEME,
+    solid: makeSolid().runtime,
+    onShowLogs: noop,
+    onRowHover: noop,
+    isInteractive: true,
+    sessionID: SESSION_SLOT,
+    onRowToggle: (row, shouldDisable) => {
+      if (shouldDisable) {
+        writes.write(row);
+      } else {
+        writes.remove(row);
+      }
+    },
+    ...overrides,
+  });
+};
+
+// 'Disabled' contains 'Disable', so toggle state is only ever asserted on the
+// exact trimmed button label — never via substring-in-full-text.
+const toggleLabelFor = (rendered: unknown): string => {
+  const toggle = findHookButton({ rendered, name: HOOK_NAME, labels: ['Disable', 'Enable'] });
+  if (toggle === undefined) {
+    throw new Error(`Expected a Disable/Enable toggle button for hook '${HOOK_NAME}'`);
+  }
+  return collectText(toggle).trim();
+};
+
+const entryFor = (status: HookRunState, startedAt: number): HookRuntimeEntry => ({ status, startedAt, sessionID: SESSION_SLOT });
+
+describe('toggle button interaction', () => {
+  test('should toggle the hook without opening its log popup', async () => {
     const workspace = workspaceHarness.workspace();
     const { slots, dialogCalls } = await registerSidebarWith(slotConfig(workspace));
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
 
-    const { stopPropagation } = toggleCheckboxFor(rendered, 'tool-execute-before');
+    const { stopPropagation } = toggleHookFor(rendered, HOOK_NAME);
     expect(stopPropagation).toHaveBeenCalled();
     expect(dialogCalls).toHaveLength(0);
 
-    openDetailFor(rendered, { name: 'tool-execute-before' });
+    openDetailFor(rendered, { name: HOOK_NAME });
     expect(dialogCalls).toHaveLength(1);
   });
 
-  test('should write a stem-by-scope entry to the disable file on uncheck', async () => {
+  test('should write a stem-by-scope entry to the disable file on disable', async () => {
     const workspace = workspaceHarness.workspace();
     const { slots } = await registerSidebarWith(slotConfig(workspace));
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
-    toggleCheckboxFor(rendered, 'tool-execute-before');
-    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { 'tool-execute-before': [SESSION_SLOT] } });
+
+    toggleHookFor(rendered, HOOK_NAME);
+    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { [HOOK_NAME]: [SESSION_SLOT] } });
 
     const globalRendered = renderSidebarSlot({ slots });
-    toggleCheckboxFor(globalRendered, 'tool-execute-before');
-    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { 'tool-execute-before': [SESSION_SLOT, 'global'] } });
+    toggleHookFor(globalRendered, HOOK_NAME);
+    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { [HOOK_NAME]: [SESSION_SLOT, 'global'] } });
 
     const brokenBase = path.join(workspace.temporaryDirectory, 'plain-file');
     fs.writeFileSync(brokenBase, 'x');
     const { slots: brokenSlots } = await registerSidebarWith(slotConfig(workspace, { disableFilePath: path.join(brokenBase, 'disabled.json') }));
     const brokenRendered = renderSidebarSlot({ slots: brokenSlots, sessionID: SESSION_SLOT });
-    toggleCheckboxFor(brokenRendered, 'tool-execute-before');
+    toggleHookFor(brokenRendered, HOOK_NAME);
     expect(collectText(brokenRendered)).toContain('Disabled');
   });
 });
 
 describe('optimistic disable render', () => {
   test('should keep the optimistic Disabled render against a stale non-DISABLED poll tick', () => {
-    const { temporaryDirectory, disableFile } = workspaceHarness.workspace();
-    const view = buildActiveHooksView(temporaryDirectory);
-    const { runtime } = makeSolid();
-    const handle = materializeSidebar({
-      view,
-      theme: THEME,
-      solid: runtime,
-      onRowClick: noop,
-      onRowHover: noop,
-      isInteractive: true,
-      sessionID: SESSION_SLOT,
-      onRowToggle: (row, shouldDisable) => {
-        if (shouldDisable) {
-          writeDisableEntry({ file: disableFile, stem: row.name, scope: SESSION_SLOT });
-        } else {
-          removeDisableEntry({ file: disableFile, stem: row.name, scope: SESSION_SLOT });
-        }
-      },
-    });
+    const handle = makeSidebarHandle();
 
-    const successEntry = { status: HookRunState.SUCCESS, startedAt: SUCCESS_STARTED_AT, sessionID: SESSION_SLOT };
-    handle.applyStatuses(new Map([['tool.execute.before', successEntry]]));
+    const successEntry = entryFor(HookRunState.SUCCESS, SUCCESS_STARTED_AT);
+    handle.applyStatuses(new Map([[HOOK_EVENT, successEntry]]));
     expect(collectText(handle.root as FakeNode)).toContain('Success');
 
-    toggleCheckboxFor(handle.root, 'tool-execute-before');
+    toggleHookFor(handle.root, HOOK_NAME);
     expect(collectText(handle.root as FakeNode)).toContain('Disabled');
+    expect(toggleLabelFor(handle.root)).toBe('Enable');
 
-    handle.applyStatuses(new Map([['tool.execute.before', successEntry]]));
+    handle.applyStatuses(new Map([[HOOK_EVENT, successEntry]]));
     const text = collectText(handle.root as FakeNode);
     expect(text).toContain('Disabled');
-    expect(text).toContain('[ ]');
     expect(text).toContain('○');
     expect(text).not.toContain('Success');
   });
 
-  test('should restore the stashed pre-disable label and remove the entry on re-check', async () => {
+  test('should restore the stashed pre-disable label and remove the entry on re-enable', async () => {
     const workspace = workspaceHarness.workspace();
     const { slots } = await registerSidebarWith(slotConfig(workspace));
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
 
-    toggleCheckboxFor(rendered, 'tool-execute-before');
-    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { 'tool-execute-before': [SESSION_SLOT] } });
+    toggleHookFor(rendered, HOOK_NAME);
+    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { [HOOK_NAME]: [SESSION_SLOT] } });
 
-    toggleCheckboxFor(rendered, 'tool-execute-before');
+    toggleHookFor(rendered, HOOK_NAME);
     expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: {} });
     const text = collectText(rendered);
     expect(text).toContain('Idle');
-    expect(text).toContain('[x]');
     expect(text).toContain('•');
+    expect(toggleLabelFor(rendered)).toBe('Disable');
   });
 });
 
 describe('disabled-seeded render stash', () => {
   test('should restore the default Idle label on re-enable after a DISABLED-seeded render', () => {
-    const { temporaryDirectory } = workspaceHarness.workspace();
-    const handle = materializeSidebar({
-      view: buildActiveHooksView(temporaryDirectory),
-      theme: THEME,
-      solid: makeSolid().runtime,
-      onRowClick: noop,
-      onRowHover: noop,
-      isInteractive: true,
-      sessionID: SESSION_SLOT,
-      initialStates: new Map([['tool.execute.before', HookRunState.DISABLED]]),
-      initialDisabled: new Set(['tool-execute-before']),
+    const handle = makeSidebarHandle({
+      initialStates: new Map([[HOOK_EVENT, HookRunState.DISABLED]]),
+      initialDisabled: new Set([HOOK_NAME]),
     });
 
     const text = collectText(handle.root as FakeNode);
     expect(text).toContain('Disabled');
-    expect(text).toContain('[ ]');
+    expect(toggleLabelFor(handle.root)).toBe('Enable');
 
-    toggleCheckboxFor(handle.root, 'tool-execute-before');
+    toggleHookFor(handle.root, HOOK_NAME);
     const afterText = collectText(handle.root as FakeNode);
     expect(afterText).toContain('Idle');
-    expect(afterText).toContain('[x]');
     expect(afterText).not.toContain('Disabled');
+    expect(toggleLabelFor(handle.root)).toBe('Disable');
   });
 });
 
-describe('checkbox seeding and inertness', () => {
-  test('should seed only the checkbox glyph from the disable file at slot render', async () => {
+describe('disabled presentation persistence', () => {
+  test('should keep the Disabled presentation across stale ticks and restore the stash on re-enable', () => {
+    const handle = makeSidebarHandle({
+      initialStates: new Map([[HOOK_EVENT, HookRunState.SUCCESS]]),
+      initialDisabled: new Set([HOOK_NAME]),
+    });
+
+    const seededText = collectText(handle.root as FakeNode);
+    expect(seededText).toContain('Disabled');
+    expect(seededText).toContain('○');
+    expect(toggleLabelFor(handle.root)).toBe('Enable');
+
+    handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.SUCCESS, SUCCESS_STARTED_AT)]]));
+    expect(collectText(handle.root as FakeNode)).toContain('Disabled');
+
+    handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.DISABLED, DISABLED_STARTED_AT)]]));
+    expect(collectText(handle.root as FakeNode)).toContain('Disabled');
+
+    toggleHookFor(handle.root, HOOK_NAME);
+    const reEnabledText = collectText(handle.root as FakeNode);
+    expect(reEnabledText).toContain('Success');
+    expect(reEnabledText).toContain('•');
+    expect(toggleLabelFor(handle.root)).toBe('Disable');
+
+    handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.SUCCESS, SUCCESS_STARTED_AT)]]));
+    const settledText = collectText(handle.root as FakeNode);
+    expect(settledText).toContain('Success');
+    expect(toggleLabelFor(handle.root)).toBe('Disable');
+  });
+});
+
+describe('toggle button seeding and inertness', () => {
+  test('should seed the full Disabled presentation from the disable file at slot render', async () => {
     const workspace = workspaceHarness.workspace();
-    writeDisableFile(workspace.disableFile, { 'tool-execute-before': [SESSION_SLOT] });
+    writeDisableFile(workspace.disableFile, { [HOOK_NAME]: [SESSION_SLOT] });
     const { slots } = await registerSidebarWith(slotConfig(workspace));
 
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
     const text = collectText(rendered);
-    expect(text).toContain('[ ]');
+    expect(text).toContain('Disabled');
     expect(text).toContain('○');
-    expect(text).toContain('Idle');
+    expect(toggleLabelFor(rendered)).toBe('Enable');
 
     const otherSessionRendered = renderSidebarSlot({ slots, sessionID: 'ses-other' });
-    expect(collectText(otherSessionRendered)).toContain('[x]');
+    const otherText = collectText(otherSessionRendered);
+    expect(otherText).toContain('Idle');
+    expect(otherText).toContain('•');
+    expect(toggleLabelFor(otherSessionRendered)).toBe('Disable');
   });
 
-  test('should render no clickable checkbox when the config marks hooks disabled', async () => {
+  test('should render no clickable buttons when the config marks hooks disabled', async () => {
     const workspace = workspaceHarness.workspace();
     const { slots } = await registerSidebarWith(slotConfig(workspace, { isHooksDisabled: true }));
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
 
-    expect(findClickableByContent(rendered as FakeNode, 'tool-execute-before')).toBeUndefined();
-    expect(findNestedClickableByContent(rendered as FakeNode, '[ ]')).toBeUndefined();
-    expect(findNestedClickableByContent(rendered as FakeNode, '[x]')).toBeUndefined();
+    expect(findClickableByContent(rendered as FakeNode, HOOK_NAME)).toBeUndefined();
+    expect(findHookButton({ rendered, name: HOOK_NAME, labels: ['Show logs'] })).toBeUndefined();
+    expect(findHookButton({ rendered, name: HOOK_NAME, labels: ['Disable', 'Enable'] })).toBeUndefined();
   });
 });
 
 describe('echo convergence', () => {
   test('should converge on the DISABLED echo transition', () => {
-    const { temporaryDirectory, disableFile } = workspaceHarness.workspace();
-    const view = buildActiveHooksView(temporaryDirectory);
-    const { runtime } = makeSolid();
-    const handle = materializeSidebar({
-      view,
-      theme: THEME,
-      solid: runtime,
-      onRowClick: noop,
-      onRowHover: noop,
-      isInteractive: true,
-      sessionID: SESSION_SLOT,
-      onRowToggle: (row, shouldDisable) => {
-        if (shouldDisable) {
-          writeDisableEntry({ file: disableFile, stem: row.name, scope: SESSION_SLOT });
-        } else {
-          removeDisableEntry({ file: disableFile, stem: row.name, scope: SESSION_SLOT });
-        }
-      },
-    });
+    const handle = makeSidebarHandle();
 
-    handle.applyStatuses(
-      new Map([['tool.execute.before', { status: HookRunState.DISABLED, startedAt: DISABLED_STARTED_AT, sessionID: SESSION_SLOT }]]),
-    );
+    handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.DISABLED, DISABLED_STARTED_AT)]]));
     const text = collectText(handle.root as FakeNode);
     expect(text).toContain('Disabled');
-    expect(text).toContain('[ ]');
     expect(text).toContain('○');
+    expect(toggleLabelFor(handle.root)).toBe('Enable');
 
-    const row = findClickableByContent(handle.root as FakeNode, 'tool-execute-before');
-    const [orb] = (row as FakeNode).children as FakeNode[];
+    const container = findHookContainer(handle.root as FakeNode, HOOK_NAME);
+    const [nameRow] = (container as FakeNode).children as FakeNode[];
+    const [orb] = (nameRow as FakeNode).children as FakeNode[];
     expect(orb?.props.fg).toBe(THEME.textMuted);
 
-    toggleCheckboxFor(handle.root, 'tool-execute-before');
+    toggleHookFor(handle.root, HOOK_NAME);
     expect(collectText(handle.root as FakeNode)).toContain('Idle');
   });
 });
 
 describe('disable file degradation at render', () => {
-  test('should seed a checked glyph and keep rendering when the disable file is corrupt at slot render', async () => {
+  test('should seed an enabled presentation and keep rendering when the disable file is corrupt at slot render', async () => {
     const workspace = workspaceHarness.workspace();
     fs.writeFileSync(workspace.disableFile, '{not valid json');
     const { slots } = await registerSidebarWith(slotConfig(workspace));
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
     const text = collectText(rendered);
-    expect(text).toContain('[x]');
     expect(text).toContain('Idle');
+    expect(toggleLabelFor(rendered)).toBe('Disable');
 
-    toggleCheckboxFor(rendered, 'tool-execute-before');
-    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { 'tool-execute-before': [SESSION_SLOT] } });
+    toggleHookFor(rendered, HOOK_NAME);
+    expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { [HOOK_NAME]: [SESSION_SLOT] } });
   });
 });
 
 describe('cross-session echo isolation', () => {
   test('should not restyle the session row with a DISABLED entry from another session', () => {
-    const { temporaryDirectory } = workspaceHarness.workspace();
-    const view = buildActiveHooksView(temporaryDirectory);
-    const { runtime } = makeSolid();
-    const handle = materializeSidebar({
-      view,
-      theme: THEME,
-      solid: runtime,
-      onRowClick: noop,
-      onRowHover: noop,
-      isInteractive: true,
-      sessionID: SESSION_SLOT,
-    });
+    const handle = makeSidebarHandle();
+    const foreignEntry: HookRuntimeEntry = { status: HookRunState.DISABLED, startedAt: DISABLED_STARTED_AT, sessionID: 'ses-other' };
 
-    handle.applyStatuses(
-      new Map([['tool.execute.before', { status: HookRunState.DISABLED, startedAt: DISABLED_STARTED_AT, sessionID: 'ses-other' }]]),
-    );
+    handle.applyStatuses(new Map([[HOOK_EVENT, foreignEntry]]));
     const text = collectText(handle.root as FakeNode);
     expect(text).toContain('Idle');
-    expect(text).toContain('[x]');
     expect(text).not.toContain('Disabled');
+    expect(toggleLabelFor(handle.root)).toBe('Disable');
   });
 });

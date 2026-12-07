@@ -192,6 +192,32 @@ describe('hooks-wrapper (store round-trip)', () => {
   });
 });
 
+describe('hooks-wrapper (mid-instance disable arrival)', () => {
+  test('should suppress the dispatch when the disable entry is written after construction', async () => {
+    const root = path.join(SCRATCH_ROOT, 'late-disable-arrival');
+    makeHookScript({ root, name: 'session-idle.sh' });
+    const { statusFile, logFile, disableFile } = scratchPaths(root);
+    const spawnSpy = spyOn(Bun, 'spawn');
+    try {
+      // The live failure shape: the host constructs the wrapper first, the
+      // sidebar writes the disable entry only later — the tracker must notice
+      // the mid-instance file arrival (mtime+size gate), not just removals.
+      const wrapper = new HooksWrapper(root, { statusFile, logFile, disableFile });
+      await wrapper.runHook({ event: HostEventName.SessionIdle, input: makeHostPayload(HostEventName.SessionIdle, 'ses_live') });
+      expect(spawnSpy).toHaveBeenCalledTimes(SPAWN_COUNT_SINGLE_HOOK);
+
+      writeDisableEntry({ file: disableFile, stem: 'session-idle', scope: 'ses_live' });
+      await wrapper.runHook({ event: HostEventName.SessionIdle, input: makeHostPayload(HostEventName.SessionIdle, 'ses_live') });
+      expect(spawnSpy).toHaveBeenCalledTimes(SPAWN_COUNT_SINGLE_HOOK);
+      const snapshot = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+      expect(snapshot.hooks[HostEventName.SessionIdle]?.status).toBe(HookRunState.DISABLED);
+      wrapper.dispose();
+    } finally {
+      spawnSpy.mockRestore();
+    }
+  });
+});
+
 describe('hooks-wrapper (fail-safe disable decode)', () => {
   test('should run hooks unchanged when the disable file is missing or unreadable', async () => {
     await expectBothHooksToRun({ root: path.join(SCRATCH_ROOT, 'missing-disable-file') });

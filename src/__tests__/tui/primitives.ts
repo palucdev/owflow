@@ -193,37 +193,6 @@ export const findScrollbox = (node: FakeNode): FakeNode | undefined =>
 
 export const hasScrollbox = (node: FakeNode): boolean => findScrollbox(node) !== undefined;
 
-export interface SyntheticMouseEvent {
-  stopPropagation(): void;
-}
-
-export interface DetailClickOptions {
-  readonly name: string;
-  readonly event?: SyntheticMouseEvent;
-}
-
-export const openDetailFor = (rendered: unknown, options: DetailClickOptions): FakeNode => {
-  const hookRow = findClickableByContent(rendered as FakeNode, options.name);
-  if (hookRow === undefined) {
-    throw new Error(`Expected clickable hook row '${options.name}' in the rendered sidebar`);
-  }
-  (hookRow.props.onMouseOver as (() => void) | undefined)?.();
-  (hookRow.props.onMouseOut as (() => void) | undefined)?.();
-  (hookRow.props.onMouseUp as (event?: SyntheticMouseEvent) => void)(options.event);
-  return hookRow;
-};
-
-export const openLogsFrom = (detail: FakeNode, event?: SyntheticMouseEvent): FakeNode => {
-  const viewLogsButton = findClickableByContent(detail, 'View logs');
-  if (viewLogsButton === undefined) {
-    throw new Error('Expected clickable "View logs" button in the detail popup');
-  }
-  (viewLogsButton.props.onMouseOver as (() => void) | undefined)?.();
-  (viewLogsButton.props.onMouseOut as (() => void) | undefined)?.();
-  (viewLogsButton.props.onMouseUp as (event?: SyntheticMouseEvent) => void)(event);
-  return viewLogsButton;
-};
-
 export const makeLogRecord = (overrides: Partial<HookRunLogRecord> = {}): HookRunLogRecord => ({
   version: 1,
   runId: 'tool.execute.before#1',

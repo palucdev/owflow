@@ -98,15 +98,17 @@ const renderSlotHandle = (context: SlotHandlerContext, renderOptions: { readonly
   const notBefore = resolveSessionEpoch(context.sessionEpochs, sessionID);
   const initialStates = loadInitialSessionStates(directory, { sessionID: sessionID ?? '', rows: view.rows });
   const toggleScope = sessionID ?? 'global';
-  // D1 read-back: the disable file is control truth, so the checkbox glyph seeds
-  // from it at slot render; the label stays poll-driven run truth.
+  // D1 read-back: the disable file is control truth, so the Disable/Enable
+  // action AND the full Disabled presentation (label, hollow orb, 'disabled'
+  // colors key) seed from it at slot render — a stale pre-disable status
+  // cannot clobber the Disabled presentation across re-renders (D3 guard).
   const initialDisabled = readDisabledStems({ file: disableFile, scope: toggleScope });
 
   const handle = materializeSidebar({
     view,
     theme,
     solid,
-    onRowClick: (row: ActiveHookRow, rowTheme: SidebarTheme) => {
+    onShowLogs: (row: ActiveHookRow, rowTheme: SidebarTheme) => {
       if (!isPollingEnabled) {
         return;
       }

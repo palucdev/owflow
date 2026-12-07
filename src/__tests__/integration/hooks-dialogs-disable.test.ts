@@ -7,13 +7,12 @@ import { registerActiveHooksSidebar } from '../../tui.js';
 import { resolveSessionRecords } from '../../tui/hooks-dialogs-records.js';
 import { formatHookRunSummary } from '../../tui/hooks-presenter.js';
 import { writeStatusSnapshot } from '../tui/bridge-files.js';
+import { openDetailFor, openLogsFrom } from '../tui/hook-drivers.js';
 import {
   collectText,
   makeFakeApi,
   makeLogRecord,
   makeSolid,
-  openDetailFor,
-  openLogsFrom,
   renderSidebarSlot,
   type FakeNode,
 } from '../tui/primitives.js';

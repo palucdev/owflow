@@ -5,7 +5,8 @@ import type { TimerHandler } from 'bun';
 import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { writeStatusSnapshot } from '../tui/bridge-files.js';
-import { collectText, findClickableByContent, makeFakeApi, makeSolid, renderSidebarSlot, wait } from '../tui/primitives.js';
+import { findHookButton } from '../tui/hook-drivers.js';
+import { collectText, makeFakeApi, makeSolid, renderSidebarSlot, wait } from '../tui/primitives.js';
 import { createWorkspaceHarness } from '../tui/workspace.js';
 
 const POLL_INTERVAL_MS = 10;
@@ -93,9 +94,9 @@ test('should dispose all active handles when the api lifecycle onDispose fires',
 
   for (const callback of disposeCallbacks) callback();
 
-  const rowNode = findClickableByContent(rendered, 'tool-execute-before');
-  expect(rowNode).toBeDefined();
-  expect(() => (rowNode?.props.onMouseUp as (() => void) | undefined)?.()).not.toThrow();
-  expect(() => (rowNode?.props.onMouseOver as (() => void) | undefined)?.()).not.toThrow();
-  expect(() => (rowNode?.props.onMouseOut as (() => void) | undefined)?.()).not.toThrow();
+  const showLogsButton = findHookButton({ rendered, name: 'tool-execute-before', labels: ['Show logs'] });
+  expect(showLogsButton).toBeDefined();
+  expect(() => (showLogsButton?.props.onMouseUp as (() => void) | undefined)?.()).not.toThrow();
+  expect(() => (showLogsButton?.props.onMouseOver as (() => void) | undefined)?.()).not.toThrow();
+  expect(() => (showLogsButton?.props.onMouseOut as (() => void) | undefined)?.()).not.toThrow();
 });
