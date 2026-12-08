@@ -99,8 +99,8 @@ describe('disable-tracker (stem and scope keying)', () => {
   });
 });
 
-describe('disable-tracker (mirror refresh and cache)', () => {
-  test('should refresh the mirror on file change and clear on entry removal', () => {
+describe('disable-tracker (cache refresh and gate)', () => {
+  test('should refresh the cache on file change and clear on entry removal', () => {
     const disableFile = path.join(scratch.current, 'refresh-disabled.json');
     writeDisableFileStamped({ file: disableFile, disables: { [STEM]: [SESSION_A] }, stampMs: STAMP_FIRST_MS });
     const tracker = new HookDisableTracker({ file: disableFile });

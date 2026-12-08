@@ -15,19 +15,19 @@ interface DisableFileStamp {
   readonly size: number;
 }
 
-type DisableMirror = Map<string, Set<string>>;
+type DisableCache = Map<string, Set<string>>;
 
-const toMirror = (document: DisableDocument): DisableMirror => {
-  const mirror: DisableMirror = new Map<string, Set<string>>();
+const toCache = (document: DisableDocument): DisableCache => {
+  const cache: DisableCache = new Map<string, Set<string>>();
   for (const [stem, scopes] of Object.entries(document.disables)) {
-    mirror.set(stem, new Set(scopes));
+    cache.set(stem, new Set(scopes));
   }
-  return mirror;
+  return cache;
 };
 
 export class HookDisableTracker {
   private readonly file: string;
-  private mirror: DisableMirror = new Map<string, Set<string>>();
+  private cache: DisableCache = new Map<string, Set<string>>();
   private stamp: DisableFileStamp | undefined;
 
   constructor(options: HookDisableTrackerOptions) {
@@ -35,20 +35,20 @@ export class HookDisableTracker {
   }
 
   private adoptNothingDisabled(): void {
-    // Fail toward running: every rejected shape also drops the stale mirror and
+    // Fail toward running: every rejected shape also clears the stale cache and
     // stamp, so a previously-disabled hook cannot stay suppressed on a bad decode.
-    this.mirror = new Map<string, Set<string>>();
+    this.cache = new Map<string, Set<string>>();
     this.stamp = undefined;
   }
 
-  private refreshMirrorIfChanged(stat: fs.Stats): void {
+  private refreshCacheIfChanged(stat: fs.Stats): void {
     if (this.stamp !== undefined && this.stamp.mtimeMs === stat.mtimeMs && this.stamp.size === stat.size) {
       return;
     }
-    // Corrupt content decodes to an empty mirror while the new stamp is kept, so
+    // Corrupt content decodes to an empty cache while the new stamp is kept, so
     // fail-toward-running holds without re-parsing on every dispatch.
     const document = parseDisableDocument(fs.readFileSync(this.file, 'utf8'));
-    this.mirror = document === undefined ? new Map<string, Set<string>>() : toMirror(document);
+    this.cache = document === undefined ? new Map<string, Set<string>>() : toCache(document);
     this.stamp = { mtimeMs: stat.mtimeMs, size: stat.size };
   }
 
@@ -61,8 +61,8 @@ export class HookDisableTracker {
         this.adoptNothingDisabled();
         return false;
       }
-      this.refreshMirrorIfChanged(stat);
-      return this.mirror.get(lookup.stem)?.has(lookup.sessionID ?? 'global') ?? false;
+      this.refreshCacheIfChanged(stat);
+      return this.cache.get(lookup.stem)?.has(lookup.sessionID ?? 'global') ?? false;
     } catch {
       this.adoptNothingDisabled();
       return false;

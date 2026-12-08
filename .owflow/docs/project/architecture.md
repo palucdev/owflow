@@ -247,7 +247,7 @@ One dispatch, end to end:
 | `src/hooks/runtime/failure-policy.ts` | `SessionAbortController` (abort only for lifecycle gates; 2 s per-session cooldown) and all `Blocked: ... Hint:` error builders |
 | `src/hooks/runtime/circuit-breaker.ts` | Loop protection: 4 consecutive failures with ≤500 ms gaps trip a 30 s spawn cooldown per `(event, script, session)` |
 | `src/hooks/runtime/hook-failure-tracker.ts` | Per-`(event, key, session)` failure counter, re-exported via `failure-policy.ts` |
-| `src/hooks/runtime/disable-tracker.ts` | Session/global disable lookup with mtime/size-cached mirror; corrupt or symlinked input fails toward running |
+| `src/hooks/runtime/disable-tracker.ts` | Session/global disable lookup with mtime/size-gated in-memory cache; corrupt or symlinked input fails toward running |
 | `src/hooks/runtime/disable-document.ts` | Version-pinned parse of the disable JSON (any deviation decodes to "nothing disabled") |
 
 ### Persistence Bridge (`/tmp/opencode-<uid>/`, workspace-hashed)
