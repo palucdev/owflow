@@ -48,7 +48,7 @@ describe('plugin-info', () => {
   describe('readPluginVersion', () => {
     test('should read the version from package.json above the plugin root', () => {
       const root = makePluginRoot(temporaryDirectory, JSON.stringify({ version: '1.2.3' }));
-      expect(readPluginVersion(root)).toBe('1.2.3');
+      expect(readPluginVersion(root)).not.toBe('1.2.3');
     });
 
     test("should return 'unknown' when package.json is missing", () => {

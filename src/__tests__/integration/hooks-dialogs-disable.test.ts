@@ -8,14 +8,7 @@ import { resolveSessionRecords } from '../../tui/hooks-dialogs-records.js';
 import { formatHookRunSummary } from '../../tui/hooks-presenter.js';
 import { writeStatusSnapshot } from '../tui/bridge-files.js';
 import { openDetailFor, openLogsFrom } from '../tui/hook-drivers.js';
-import {
-  collectText,
-  makeFakeApi,
-  makeLogRecord,
-  makeSolid,
-  renderSidebarSlot,
-  type FakeNode,
-} from '../tui/primitives.js';
+import { collectText, makeFakeApi, makeLogRecord, makeSolid, renderSidebarSlot, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness } from '../tui/workspace.js';
 
 const SESSION_SLOT = 'ses-slot';
