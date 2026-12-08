@@ -55,6 +55,16 @@ test('statusLabelFor and colorForStatus should map states to labels and theme co
   expect(colorForStatus(undefined, THEME)).toBe('muted-color');
 });
 
+test('should map DISABLED to the Disabled label', () => {
+  expect(statusLabelFor(HookRunState.DISABLED)).toBe('Disabled');
+});
+
+test('should color DISABLED with textMuted and keep the undefined degradation', () => {
+  expect(colorForStatus(HookRunState.DISABLED, THEME)).toBe('muted-color');
+  expect(statusLabelFor(undefined)).toBe('Idle');
+  expect(colorForStatus(undefined, THEME)).toBe('muted-color');
+});
+
 test('formatHookRunSummary should format an error run without leaking logs or the failure reason', () => {
   const errorSummary = formatHookRunSummary(makeErrorLogRecord());
   expect(errorSummary).toBe(

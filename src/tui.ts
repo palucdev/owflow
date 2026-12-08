@@ -1,10 +1,11 @@
 import type { TuiPluginApi, TuiPluginModule } from '@opencode-ai/plugin/tui';
-import { readSessionLatestLogs, resolveHooksLogFile, resolveHooksStatusFile } from './hooks/hooks-persistence.js';
+import { readSessionLatestLogs, resolveHooksDisableFile, resolveHooksLogFile, resolveHooksStatusFile } from './hooks/hooks-persistence.js';
 import type { HookRunState, HookRuntimeEntry } from './types/hook-types.js';
 import { getActiveDialogHandle, openHookLogPopup } from './tui/hooks-dialogs.js';
 import { setupStatusPolling } from './tui/hooks-polling.js';
 import { buildActiveHooksView, type ActiveHookRow, type ActiveHooksView } from './tui/hooks-presenter.js';
 import { materializeSidebar, type SidebarRenderHandle } from './tui/hooks-sidebar.js';
+import { readDisabledStems, removeDisableEntry, writeDisableEntry } from './tui/disable-file-store.js';
 import { loadSolidRuntime, type SidebarTheme, type SolidRuntime } from './tui/primitives.js';
 import { createDefaultEnvironmentConfig, type EnvironmentConfig } from './utils/environment-config.js';
 
@@ -55,6 +56,7 @@ interface SlotHandlerContext {
   readonly directory: string;
   readonly view: ActiveHooksView;
   readonly statusFile: string;
+  readonly disableFile: string;
   readonly isPollingEnabled: boolean;
   readonly handles: SidebarRenderHandle[];
   readonly statusContainer: { current: Map<string, HookRuntimeEntry> };
@@ -91,16 +93,22 @@ const setupCleanupHandler = (
 };
 
 const renderSlotHandle = (context: SlotHandlerContext, renderOptions: { readonly theme: SidebarTheme; readonly sessionID?: string }): unknown => {
-  const { api, solid, directory, view, statusFile, isPollingEnabled, handles, statusContainer } = context;
+  const { api, solid, directory, view, statusFile, disableFile, isPollingEnabled, handles, statusContainer } = context;
   const { theme, sessionID } = renderOptions;
   const notBefore = resolveSessionEpoch(context.sessionEpochs, sessionID);
   const initialStates = loadInitialSessionStates(directory, { sessionID: sessionID ?? '', rows: view.rows });
+  const toggleScope = sessionID ?? 'global';
+  // D1 read-back: the disable file is control truth, so the Disable/Enable
+  // action AND the full Disabled presentation (label, hollow orb, 'disabled'
+  // colors key) seed from it at slot render — a stale pre-disable status
+  // cannot clobber the Disabled presentation across re-renders (D3 guard).
+  const initialDisabled = readDisabledStems({ file: disableFile, scope: toggleScope });
 
   const handle = materializeSidebar({
     view,
     theme,
     solid,
-    onRowClick: (row: ActiveHookRow, rowTheme: SidebarTheme) => {
+    onShowLogs: (row: ActiveHookRow, rowTheme: SidebarTheme) => {
       if (!isPollingEnabled) {
         return;
       }
@@ -117,11 +125,22 @@ const renderSlotHandle = (context: SlotHandlerContext, renderOptions: { readonly
         fallbackEntry: statusContainer.current.get(row.event),
       });
     },
+    onRowToggle: (row: ActiveHookRow, shouldDisable: boolean) => {
+      if (!isPollingEnabled) {
+        return;
+      }
+      if (shouldDisable) {
+        writeDisableEntry({ file: disableFile, stem: row.name, scope: toggleScope });
+      } else {
+        removeDisableEntry({ file: disableFile, stem: row.name, scope: toggleScope });
+      }
+    },
     onRowHover: () => api.renderer.requestRender(),
     isInteractive: isPollingEnabled,
     notBefore,
     sessionID,
     initialStates,
+    initialDisabled,
   });
 
   handle.applyStatuses(statusContainer.current);
@@ -136,6 +155,7 @@ interface SlotRegistrationOptions {
   readonly directory: string;
   readonly view: ActiveHooksView;
   readonly statusFile: string;
+  readonly disableFile: string;
   readonly isPollingEnabled: boolean;
   readonly handles: SidebarRenderHandle[];
   readonly statusContainer: { current: Map<string, HookRuntimeEntry> };
@@ -172,6 +192,7 @@ export const hasRegisteredActiveHooksSidebar = async (options: RegisterSidebarOp
 
   const view = buildActiveHooksView(directory);
   const statusFile = resolveHooksStatusFile(directory, config);
+  const disableFile = resolveHooksDisableFile(directory, config);
   const handles: SidebarRenderHandle[] = [];
   const statusContainer = { current: new Map<string, HookRuntimeEntry>() };
   const isPollingEnabled = !config.isHooksDisabled;
@@ -188,7 +209,7 @@ export const hasRegisteredActiveHooksSidebar = async (options: RegisterSidebarOp
     });
   }
 
-  registerSidebarSlot({ api, solid, directory, view, statusFile, isPollingEnabled, handles, statusContainer });
+  registerSidebarSlot({ api, solid, directory, view, statusFile, disableFile, isPollingEnabled, handles, statusContainer });
   return true;
 };
 

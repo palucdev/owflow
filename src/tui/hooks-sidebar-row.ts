@@ -1,9 +1,27 @@
 import { colorForStatus, statusLabelFor, type ActiveHookRow } from './hooks-presenter.js';
 import { createElementNode, txt, type SidebarTheme, type SolidRuntime } from './primitives.js';
-import type { HookRunState } from '../types/hook-types.js';
+import { HookRunState } from '../types/hook-types.js';
 
 const EMPTY_HOOKS_NAME = '(none)';
-const OPEN_HINT = '›';
+const SHOW_LOGS_LABEL = 'Show logs';
+const DISABLE_ACTION = 'Disable';
+export const ENABLE_ACTION = 'Enable';
+const SOLID_ORB = '•';
+export const HOLLOW_ORB = '○';
+const DISABLED_LABEL = 'Disabled';
+const BUTTONS_INDENT = '  ';
+
+export interface SidebarToggleEvent {
+  stopPropagation(): void;
+}
+
+export interface SidebarRowState {
+  readonly orb: unknown;
+  readonly label: unknown;
+  readonly toggle: unknown;
+  readonly disable: { current: boolean };
+  readonly stash: { current: string };
+}
 
 export interface SidebarRowOptions {
   readonly solid: SolidRuntime;
@@ -12,78 +30,182 @@ export interface SidebarRowOptions {
   readonly initialStatus?: HookRunState;
   readonly isInteractive: boolean;
   readonly isDisposed: () => boolean;
-  readonly onRowClick: (row: ActiveHookRow, theme: SidebarTheme) => void;
+  readonly onShowLogs: (row: ActiveHookRow, theme: SidebarTheme) => void;
   readonly onRowHover: () => void;
+  readonly onRowToggle?: (row: ActiveHookRow, shouldDisable: boolean) => void;
+  readonly initialDisabled?: ReadonlySet<string>;
 }
 
 export interface SidebarRowResult {
   readonly line: unknown;
-  readonly nodes: { readonly orb: unknown; readonly label: unknown };
+  readonly nodes: SidebarRowState;
   readonly initialKey: string;
 }
 
-const buildInteractiveRowHandlers = (
-  options: SidebarRowOptions,
-  nodes: { readonly getLine: () => unknown; readonly name: unknown; readonly hint: unknown },
-) => {
+interface ToggleHandlerContext {
+  readonly toggle: unknown;
+  readonly orb: unknown;
+  readonly label: unknown;
+  readonly disable: { current: boolean };
+  readonly stash: { current: string };
+}
+
+const buildToggleAction = (options: SidebarRowOptions, context: ToggleHandlerContext) => (event?: SidebarToggleEvent) => {
+  // CR6: stopPropagation is kept as defense — OpenTUI mouse events bubble to
+  // ancestors, and a toggle click must never be mistaken for an open action.
+  event?.stopPropagation?.();
+  if (options.isDisposed()) {
+    return;
+  }
+  const shouldDisable = !context.disable.current;
+  context.disable.current = shouldDisable;
+  // D2: direct prop mutation bypasses the colors dedup map so the next stale
+  // snapshot re-delivery stays a dedup no-op instead of clobbering the flip.
+  options.solid.setProp(context.toggle, 'content', shouldDisable ? ENABLE_ACTION : DISABLE_ACTION);
+  options.solid.setProp(context.orb, 'content', shouldDisable ? HOLLOW_ORB : SOLID_ORB);
+  options.solid.setProp(context.label, 'content', shouldDisable ? DISABLED_LABEL : context.stash.current);
+  options.onRowToggle?.(options.row, shouldDisable);
+};
+
+interface RowSeed {
+  readonly status: HookRunState | undefined;
+  readonly key: string;
+  readonly label: string;
+  readonly orbContent: string;
+  readonly orbForeground: unknown;
+  readonly toggleContent: string;
+}
+
+const resolveRowSeed = (options: SidebarRowOptions, isDisabledInitially: boolean): RowSeed => {
+  const { initialStatus, theme } = options;
+  if (!isDisabledInitially) {
+    return {
+      status: initialStatus,
+      key: initialStatus ?? 'idle',
+      label: statusLabelFor(initialStatus),
+      orbContent: SOLID_ORB,
+      orbForeground: colorForStatus(initialStatus, theme),
+      toggleContent: DISABLE_ACTION,
+    };
+  }
+  // D3: the disable file is control truth, so a disabled-seeded render presents
+  // the full Disabled state (label, muted hollow orb, 'disabled' colors key) —
+  // a stale pre-disable run-truth status must never clobber it (the guard in
+  // hasAppliedStatusStylesToRows enforces that across poll ticks).
+  return {
+    status: HookRunState.DISABLED,
+    key: HookRunState.DISABLED,
+    label: DISABLED_LABEL,
+    orbContent: HOLLOW_ORB,
+    orbForeground: colorForStatus(HookRunState.DISABLED, theme),
+    toggleContent: ENABLE_ACTION,
+  };
+};
+
+const buildButtonHoverHandlers = (options: SidebarRowOptions, context: { readonly label: unknown }) => {
   if (!options.isInteractive) {
     return {};
   }
+  const { solid, theme } = options;
   return {
-    onMouseUp: () => {
-      if (!options.isDisposed()) {
-        options.onRowClick(options.row, options.theme);
-      }
-    },
     onMouseOver: () => {
       if (options.isDisposed()) {
         return;
       }
-      options.solid.setProp(nodes.getLine(), 'backgroundColor', options.theme.backgroundElement);
-      options.solid.setProp(nodes.name, 'fg', options.theme.primary);
-      options.solid.setProp(nodes.hint, 'fg', options.theme.primary);
+      solid.setProp(context.label, 'fg', theme.text);
       options.onRowHover();
     },
     onMouseOut: () => {
       if (options.isDisposed()) {
         return;
       }
-      options.solid.setProp(nodes.getLine(), 'backgroundColor', undefined);
-      options.solid.setProp(nodes.name, 'fg', options.theme.text);
-      options.solid.setProp(nodes.hint, 'fg', options.theme.textMuted);
+      solid.setProp(context.label, 'fg', theme.primary);
       options.onRowHover();
     },
   };
 };
 
-export const createSidebarRow = (options: SidebarRowOptions): SidebarRowResult => {
-  const { solid, theme, row, initialStatus, isInteractive } = options;
-  const initialKey = initialStatus ?? 'idle';
-  const orb = txt({ solid, content: '•', foreground: colorForStatus(initialStatus, theme), extra: { flexShrink: 0 } });
-  const name = txt({ solid, content: row.name, foreground: theme.text });
-  const label = txt({ solid, content: statusLabelFor(initialStatus), foreground: theme.textMuted });
-  const hint = isInteractive ? txt({ solid, content: OPEN_HINT, foreground: theme.textMuted, extra: { flexShrink: 0 } }) : undefined;
-
-  const lineReference: { current: unknown } = { current: undefined };
-  const handlers = buildInteractiveRowHandlers(options, {
-    getLine: () => lineReference.current,
-    name,
-    hint,
-  });
-
-  const lineNode = createElementNode({
+const createSidebarButton = (
+  options: SidebarRowOptions,
+  context: { readonly content: string; readonly onAction: (event?: SidebarToggleEvent) => void },
+): { readonly node: unknown; readonly label: unknown } => {
+  const { solid, theme } = options;
+  // Link-button styling: no background fill, active-color text; hover only
+  // brightens the label fg (buildButtonHoverHandlers).
+  const label = txt({ solid, content: context.content, foreground: theme.primary, extra: { flexShrink: 0 } });
+  const node = createElementNode({
     solid,
     tag: 'box',
     properties: {
-      flexDirection: 'row',
-      gap: 1,
-      ...handlers,
+      paddingLeft: 1,
+      paddingRight: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+      ...(options.isInteractive && {
+        onMouseUp: (event?: SidebarToggleEvent) => {
+          if (options.isDisposed()) {
+            return;
+          }
+          context.onAction(event);
+        },
+        ...buildButtonHoverHandlers(options, { label }),
+      }),
     },
-    children: [orb, name, label, hint],
+    children: [label],
   });
-  lineReference.current = lineNode;
+  return { node, label };
+};
 
-  return { line: lineNode, nodes: { orb, label }, initialKey };
+export const createSidebarRow = (options: SidebarRowOptions): SidebarRowResult => {
+  const { solid, theme, row, initialStatus } = options;
+  const isDisabledInitially = options.initialDisabled?.has(row.name) ?? false;
+  const disable: { current: boolean } = { current: isDisabledInitially };
+  const seed = resolveRowSeed(options, isDisabledInitially);
+  // The stash mirrors the last real run-truth label so re-enable restores it;
+  // DISABLED transitions never write it (M-1). A DISABLED-seeded render must not
+  // poison it either: the pre-disable label is unknown at a fresh render, so a
+  // re-enable restores the default Idle label, never a stashed 'Disabled'.
+  const stash: { current: string } = {
+    current: statusLabelFor(initialStatus === HookRunState.DISABLED ? undefined : initialStatus),
+  };
+  const orb = txt({ solid, content: seed.orbContent, foreground: seed.orbForeground, extra: { flexShrink: 0 } });
+  const name = txt({ solid, content: row.name, foreground: theme.text });
+  const label = txt({ solid, content: seed.label, foreground: theme.textMuted });
+  const hookRowNode = createElementNode({
+    solid,
+    tag: 'box',
+    properties: { flexDirection: 'row', gap: 1 },
+    children: [orb, name, label],
+  });
+  const showLogsButton = createSidebarButton(options, {
+    content: SHOW_LOGS_LABEL,
+    onAction: () => options.onShowLogs(options.row, options.theme),
+  });
+  const toggleAction: { current: ((event?: SidebarToggleEvent) => void) | undefined } = { current: undefined };
+  const toggleButton = createSidebarButton(options, {
+    content: seed.toggleContent,
+    onAction: (event) => toggleAction.current?.(event),
+  });
+  toggleAction.current = buildToggleAction(options, { toggle: toggleButton.label, orb, label, disable, stash });
+  const buttonsNode = createElementNode({
+    solid,
+    tag: 'box',
+    properties: { flexDirection: 'row', gap: 1 },
+    children: [
+      txt({ solid, content: BUTTONS_INDENT, foreground: theme.textMuted, extra: { flexShrink: 0 } }),
+      showLogsButton.node,
+      toggleButton.node,
+    ],
+  });
+  const lineNode = createElementNode({
+    solid,
+    tag: 'box',
+    properties: { flexDirection: 'column' },
+    children: [hookRowNode, buttonsNode],
+  });
+
+  return { line: lineNode, nodes: { orb, label, toggle: toggleButton.label, disable, stash }, initialKey: seed.key };
 };
 
 export interface PopulateRowsOptions {
@@ -91,13 +213,15 @@ export interface PopulateRowsOptions {
   readonly solid: SolidRuntime;
   readonly theme: SidebarTheme;
   readonly root: unknown;
-  readonly rows: Map<string, { readonly orb: unknown; readonly label: unknown }>;
+  readonly rows: Map<string, SidebarRowState>;
   readonly colors: Map<string, string>;
   readonly sessionStates: Map<string, HookRunState>;
   readonly isInteractive: boolean;
   readonly isDisposed: () => boolean;
-  readonly onRowClick: (row: ActiveHookRow, theme: SidebarTheme) => void;
+  readonly onShowLogs: (row: ActiveHookRow, theme: SidebarTheme) => void;
   readonly onRowHover: () => void;
+  readonly onRowToggle?: (row: ActiveHookRow, shouldDisable: boolean) => void;
+  readonly initialDisabled?: ReadonlySet<string>;
 }
 
 export const populateSidebarRows = (options: PopulateRowsOptions): void => {
@@ -115,8 +239,10 @@ export const populateSidebarRows = (options: PopulateRowsOptions): void => {
       initialStatus,
       isInteractive: options.isInteractive,
       isDisposed: options.isDisposed,
-      onRowClick: options.onRowClick,
+      onShowLogs: options.onShowLogs,
       onRowHover: options.onRowHover,
+      onRowToggle: options.onRowToggle,
+      initialDisabled: options.initialDisabled,
     });
     solid.insert(root, rowResult.line);
     rows.set(row.event, rowResult.nodes);

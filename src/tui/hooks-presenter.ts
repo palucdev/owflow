@@ -39,6 +39,9 @@ export const statusLabelFor = (status: HookRunState | undefined): string => {
     case HookRunState.FAILURE: {
       return 'Error';
     }
+    case HookRunState.DISABLED: {
+      return 'Disabled';
+    }
     default: {
       return 'Idle';
     }
@@ -55,6 +58,9 @@ export const colorForStatus = (status: HookRunState | undefined, theme: SidebarT
     }
     case HookRunState.FAILURE: {
       return theme.error;
+    }
+    case HookRunState.DISABLED: {
+      return theme.textMuted;
     }
     default: {
       return theme.textMuted;

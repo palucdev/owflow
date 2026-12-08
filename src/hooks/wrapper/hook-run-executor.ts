@@ -5,6 +5,17 @@ import { HookRunOperations, type HookRunRequest } from './run-operations.js';
 
 export type { HookRunDependencies, HookRunRequest } from './run-operations.js';
 
+// Guard totality: any throw inside the check-and-record fails toward running the hook.
+const isDisabledHook = (ops: HookRunOperations): boolean => {
+  try {
+    if (!ops.checkDisabled()) return false;
+    ops.recordDisabled();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const ensureCircuitClosed = (request: HookRunRequest, ops: HookRunOperations): void => {
   const checkResult = ops.checkCircuit();
   if (!checkResult.tripped) return;
@@ -56,6 +67,7 @@ const isSilentEventSuccess = (request: HookRunRequest, result: HookProcessResult
 
 export const executeHookRun = async (request: HookRunRequest): Promise<void> => {
   const ops = new HookRunOperations(request);
+  if (isDisabledHook(ops)) return;
   ensureCircuitClosed(request, ops);
   if (!isInterpreterAvailable(request)) await rejectUnavailableInterpreter(request, ops);
 

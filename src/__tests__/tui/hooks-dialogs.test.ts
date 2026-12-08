@@ -6,6 +6,8 @@ import { registerActiveHooksSidebar } from '../../tui.js';
 import { getActiveDialogHandle } from '../../tui/hooks-dialogs.js';
 import type { SolidRuntime } from '../../tui/primitives.js';
 import { HookRunState, type HookRunLogRecord } from '../../types/hook-types.js';
+import { writeStatusSnapshot } from './bridge-files.js';
+import { openDetailFor, openLogsFrom } from './hook-drivers.js';
 import {
   collectText,
   findClickableByContent,
@@ -13,10 +15,7 @@ import {
   makeFakeApi,
   makeLogRecord,
   makeSolid,
-  openDetailFor,
-  openLogsFrom,
   renderSidebarSlot,
-  writeStatusSnapshot,
   type FakeNode,
 } from './primitives.js';
 import { createWorkspaceHarness } from './workspace.js';
@@ -157,7 +156,7 @@ test('should open detail popup and navigate to logs when runs exist', async () =
   spyOn(Date, 'now').mockReturnValue(0);
 
   const { slots, dialogCalls } = await registerSidebarWithFake(makeSolid().runtime);
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(dialogCalls).toHaveLength(1);
   expect(logSpy).toHaveBeenCalledWith(temporaryDirectory, 'tool-execute-before');
 
@@ -179,7 +178,7 @@ test('should open identical detail popup and navigate to logs when clicked hook 
   mockHookFileResolvers(path.join(temporaryDirectory, 'empty-logs.jsonl'));
 
   const { slots, dialogCalls, toasts } = await registerSidebarWithFake(makeSolid().runtime);
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(toasts).toHaveLength(0);
   expect(dialogCalls).toHaveLength(1);
 
@@ -198,7 +197,7 @@ test('should open identical detail popup and navigate to logs when clicked hook 
 
 test('should open popup without logs in first popup when hook is In progress', async () => {
   const { slots, dialogCalls, toasts } = await registerInProgressSidebar();
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(toasts).toHaveLength(0);
   expect(dialogCalls).toHaveLength(1);
 
@@ -213,7 +212,7 @@ test('should open popup without logs in first popup when hook is In progress', a
 
 test('should view in-progress logs in second popup inside a scrollbox', async () => {
   const { slots, dialogCalls } = await registerInProgressSidebar();
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   const detail = dialogCalls[0]!.render() as FakeNode;
 
   openLogsFrom(detail);
@@ -231,7 +230,7 @@ test('should open the detail dialog without a render context and render it insid
   const { slots, dialogCalls, withRenderContext } = await registerGuardedSidebar();
 
   const rendered = withRenderContext(() => renderSidebarSlot({ slots }));
-  openDetailFor(rendered, 'session-idle');
+  openDetailFor(rendered, { name: 'session-idle' });
   expect(dialogCalls).toHaveLength(1);
   const detail = withRenderContext(() => dialogCalls[0]!.render() as FakeNode);
   expect(collectText(detail)).toContain(`Status: Error — ${FAILURE_FLOW_MS} ms`);
@@ -243,7 +242,7 @@ test('should open the logs dialog without a render context and render it inside 
   const { slots, dialogCalls, withRenderContext } = await registerGuardedSidebar();
 
   const rendered = withRenderContext(() => renderSidebarSlot({ slots }));
-  openDetailFor(rendered, 'session-idle');
+  openDetailFor(rendered, { name: 'session-idle' });
   const detail = withRenderContext(() => dialogCalls[0]!.render() as FakeNode);
   openLogsFrom(detail);
   expect(dialogCalls).toHaveLength(EXPECTED_LOGS_DIALOG_COUNT);
@@ -253,7 +252,7 @@ test('should open the logs dialog without a render context and render it inside 
 
 test('should open detail popup with latest status, navigate to logs popup, and teardown on close', async () => {
   const { slots, dialogCalls } = await registerSuccessRunSidebar();
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(dialogCalls).toHaveLength(1);
 
   const detail = dialogCalls[0]!.render() as FakeNode;

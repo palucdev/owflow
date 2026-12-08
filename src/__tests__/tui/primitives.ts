@@ -1,5 +1,4 @@
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui';
-import fs from 'node:fs';
 import { HookEventName, HookRunState, type HookRunLogRecord } from '../../hooks/hooks-persistence.js';
 import type { SidebarTheme, SolidRuntime } from '../../tui/primitives.js';
 
@@ -193,48 +192,6 @@ export const findScrollbox = (node: FakeNode): FakeNode | undefined =>
   node.children.find((child): child is FakeNode => typeof child === 'object' && child.tag === 'scrollbox');
 
 export const hasScrollbox = (node: FakeNode): boolean => findScrollbox(node) !== undefined;
-
-export const openDetailFor = (rendered: unknown, name: string): FakeNode => {
-  const hookRow = findClickableByContent(rendered as FakeNode, name);
-  if (hookRow === undefined) {
-    throw new Error(`Expected clickable hook row '${name}' in the rendered sidebar`);
-  }
-  (hookRow.props.onMouseOver as (() => void) | undefined)?.();
-  (hookRow.props.onMouseOut as (() => void) | undefined)?.();
-  (hookRow.props.onMouseUp as () => void)();
-  return hookRow;
-};
-
-export const openLogsFrom = (detail: FakeNode): FakeNode => {
-  const viewLogsButton = findClickableByContent(detail, 'View logs');
-  if (viewLogsButton === undefined) {
-    throw new Error('Expected clickable "View logs" button in the detail popup');
-  }
-  (viewLogsButton.props.onMouseOver as (() => void) | undefined)?.();
-  (viewLogsButton.props.onMouseOut as (() => void) | undefined)?.();
-  (viewLogsButton.props.onMouseUp as () => void)();
-  return viewLogsButton;
-};
-
-export interface StatusSnapshotEntry {
-  readonly event: string;
-  readonly status: string;
-  readonly startedAt: number;
-  readonly finishedAt?: number;
-  readonly durationMs?: number;
-  readonly reason?: string;
-  readonly sessionID?: string;
-  readonly exitCode?: number;
-}
-
-export const writeStatusSnapshot = (statusFile: string, entry: StatusSnapshotEntry): void => {
-  const { event, ...entryFields } = entry;
-  fs.writeFileSync(
-    statusFile,
-    JSON.stringify({ version: 1, pid: 1, workspace: '', updatedAt: entry.finishedAt ?? entry.startedAt, hooks: { [event]: entryFields } }),
-    'utf8',
-  );
-};
 
 export const makeLogRecord = (overrides: Partial<HookRunLogRecord> = {}): HookRunLogRecord => ({
   version: 1,
