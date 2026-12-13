@@ -47,7 +47,59 @@ const doesEntryBelongToSession = (entry: HookRuntimeEntry, options: SessionMatch
     : entry.startedAt >= notBefore;
 };
 
-const hasAppliedStatusStylesToRows = (context: UpdateContext): boolean => {
+interface StaleEntryOptions {
+  readonly nodes: SidebarRowState;
+  readonly entry: HookRuntimeEntry | undefined;
+}
+
+const isStalePreReEnableEntry = (options: StaleEntryOptions): boolean =>
+  // Tombstone: after a re-enable the row presents Idle; entries that started
+  // at or before the toggle are stale pre-disable truth and must not clobber
+  // the reset (the dedup key stays 'idle'). An absent entry is stale by the
+  // same measure — its status predates the toggle.
+  options.nodes.reEnabledAt.current > 0 &&
+  (options.entry === undefined || options.entry.startedAt <= options.nodes.reEnabledAt.current);
+
+interface SameScopeEchoOptions {
+  readonly status: HookRunState | undefined;
+  readonly nodes: SidebarRowState;
+  readonly entry: HookRuntimeEntry | undefined;
+  readonly sessionID: string | undefined;
+}
+
+const isSameScopeDisabledEcho = (options: SameScopeEchoOptions): boolean =>
+  // Same-scope DISABLED echoes are control state, not run truth: this scope's
+  // suppressed dispatches require a disable entry for it, and the holder being
+  // false means control truth says enabled — the echo predates a re-enable, so
+  // a fresh render stays Idle until the next real run. Cross-scope echoes
+  // still converge: another scope's suppression is invisible to this scope's
+  // disable file.
+  options.entry !== undefined &&
+  options.status === HookRunState.DISABLED &&
+  !options.nodes.disable.current &&
+  options.entry.sessionID === options.sessionID;
+
+interface RowPresentationOptions {
+  readonly nodes: SidebarRowState;
+  readonly status: HookRunState | undefined;
+}
+
+const applyRowStatusPresentation = (context: UpdateContext, options: RowPresentationOptions): void => {
+  const { nodes, status } = options;
+  context.solid.setProp(nodes.orb, 'fg', colorForStatus(status, context.theme));
+  context.solid.setProp(nodes.label, 'content', statusLabelFor(status));
+  if (status !== HookRunState.DISABLED) {
+    return;
+  }
+  // M-1: DISABLED transitions restyle the disable presentation and set the
+  // shared holder; re-enable resets to Idle via the toggle action, so no
+  // label stash is kept.
+  context.solid.setProp(nodes.orb, 'content', HOLLOW_ORB);
+  context.solid.setProp(nodes.toggle, 'content', ENABLE_ACTION);
+  nodes.disable.current = true;
+};
+
+const hasAppliedStatusStylesToRows = (context: UpdateContext, snapshotEntries: ReadonlyMap<string, HookRuntimeEntry>): boolean => {
   let hasChanged = false;
   for (const [event, nodes] of context.rows) {
     const status = context.sessionStates.get(event);
@@ -63,18 +115,13 @@ const hasAppliedStatusStylesToRows = (context: UpdateContext): boolean => {
       // holder and releases the guard).
       continue;
     }
-    context.solid.setProp(nodes.orb, 'fg', colorForStatus(status, context.theme));
-    context.solid.setProp(nodes.label, 'content', statusLabelFor(status));
-    if (status === HookRunState.DISABLED) {
-      // M-1: DISABLED transitions restyle the disable presentation and set the
-      // shared holder, but never write the stash (re-enable must not restore
-      // a 'Disabled' label).
-      context.solid.setProp(nodes.orb, 'content', HOLLOW_ORB);
-      context.solid.setProp(nodes.toggle, 'content', ENABLE_ACTION);
-      nodes.disable.current = true;
-    } else {
-      nodes.stash.current = statusLabelFor(status);
+    const entry = snapshotEntries.get(event);
+    if (isStalePreReEnableEntry({ nodes, entry }) || isSameScopeDisabledEcho({ status, nodes, entry, sessionID: context.sessionID })) {
+      continue;
     }
+    // The first entry newer than the tombstone applies and clears it.
+    nodes.reEnabledAt.current = 0;
+    applyRowStatusPresentation(context, { nodes, status });
     context.colors.set(event, key);
     hasChanged = true;
   }
@@ -93,7 +140,7 @@ const createStatusUpdater =
           context.sessionStates.set(event, entry.status);
         }
       }
-      return hasAppliedStatusStylesToRows(context);
+      return hasAppliedStatusStylesToRows(context, snapshotEntries);
     } catch {
       return false;
     }
@@ -140,6 +187,17 @@ export const materializeSidebar = (options: SidebarMaterializeOptions): SidebarR
 
   const { isDisposed, dispose } = setupDisposal([rows, colors, sessionStates], solid);
 
+  const wrappedRowToggle = (row: ActiveHookRow, shouldDisable: boolean): void => {
+    if (!shouldDisable) {
+      // Re-enable resets the dedup key so the next real run applies even when
+      // its status repeats the pre-disable one (the poll may miss the 50 ms
+      // PENDING blip); stale pre-toggle entries stay fenced off by the row's
+      // reEnabledAt tombstone.
+      colors.set(row.event, 'idle');
+    }
+    options.onRowToggle?.(row, shouldDisable);
+  };
+
   populateSidebarRows({
     viewRows: view.rows,
     solid,
@@ -152,7 +210,7 @@ export const materializeSidebar = (options: SidebarMaterializeOptions): SidebarR
     isDisposed,
     onShowLogs,
     onRowHover,
-    onRowToggle: options.onRowToggle,
+    onRowToggle: wrappedRowToggle,
     initialDisabled: options.initialDisabled,
   });
 

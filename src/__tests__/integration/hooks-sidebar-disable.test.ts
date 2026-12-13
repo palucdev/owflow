@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { HookRunState, type HookRuntimeEntry } from '../../types/hook-types.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { writeDisableEntry, removeDisableEntry } from '../../tui/disable-file-store.js';
@@ -8,7 +9,7 @@ import { buildActiveHooksView, type ActiveHookRow } from '../../tui/hooks-presen
 import { materializeSidebar, type SidebarMaterializeOptions, type SidebarRenderHandle } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig, type EnvironmentConfig } from '../../utils/environment-config.js';
 import { writeDisableFile } from '../tui/bridge-files.js';
-import { findHookButton, findHookContainer, openDetailFor, toggleHookFor } from '../tui/hook-drivers.js';
+import { findHookButton, openDetailFor, toggleHookFor } from '../tui/hook-drivers.js';
 import { collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot, THEME, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness, type TemporaryWorkspace } from '../tui/workspace.js';
 
@@ -31,8 +32,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mock.restore();
   workspaceHarness.teardown();
 });
+
+const spyHookLogsLogFile = (logFile: string): void => {
+  spyOn(hookLogs, 'resolveHooksLogFile').mockReturnValue(logFile);
+};
+
+const writeSessionHookLogRecord = (logFile: string, record: { readonly status: string; readonly startedAt: number }): void => {
+  fs.writeFileSync(logFile, `${JSON.stringify({ version: 1, event: HOOK_EVENT, name: HOOK_NAME, sessionID: SESSION_SLOT, ...record })}\n`, 'utf8');
+};
 
 const slotConfig = (workspace: TemporaryWorkspace, overrides: Partial<EnvironmentConfig> = {}): EnvironmentConfig =>
   createTestEnvironmentConfig({
@@ -150,44 +160,32 @@ describe('optimistic disable render', () => {
     expect(text).not.toContain('Success');
   });
 
-  test('should restore the stashed pre-disable label and remove the entry on re-enable', async () => {
+  test('should present Idle on re-enable after a pre-disable status was applied and remove the entry', async () => {
     const workspace = workspaceHarness.workspace();
+    const logFile = path.join(workspace.temporaryDirectory, 'hook-log.jsonl');
+    spyHookLogsLogFile(logFile);
+    writeSessionHookLogRecord(logFile, { status: HookRunState.SUCCESS, startedAt: SUCCESS_STARTED_AT });
+
     const { slots } = await registerSidebarWith(slotConfig(workspace));
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });
+    expect(collectText(rendered)).toContain('Success');
 
     toggleHookFor(rendered, HOOK_NAME);
     expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: { [HOOK_NAME]: [SESSION_SLOT] } });
+    expect(collectText(rendered)).toContain('Disabled');
 
     toggleHookFor(rendered, HOOK_NAME);
     expect(readDisableDocument(workspace.disableFile)).toEqual({ version: 1, disables: {} });
     const text = collectText(rendered);
     expect(text).toContain('Idle');
+    expect(text).not.toContain('Success');
     expect(text).toContain('•');
     expect(toggleLabelFor(rendered)).toBe('Disable');
   });
 });
 
-describe('disabled-seeded render stash', () => {
-  test('should restore the default Idle label on re-enable after a DISABLED-seeded render', () => {
-    const handle = makeSidebarHandle({
-      initialStates: new Map([[HOOK_EVENT, HookRunState.DISABLED]]),
-      initialDisabled: new Set([HOOK_NAME]),
-    });
-
-    const text = collectText(handle.root as FakeNode);
-    expect(text).toContain('Disabled');
-    expect(toggleLabelFor(handle.root)).toBe('Enable');
-
-    toggleHookFor(handle.root, HOOK_NAME);
-    const afterText = collectText(handle.root as FakeNode);
-    expect(afterText).toContain('Idle');
-    expect(afterText).not.toContain('Disabled');
-    expect(toggleLabelFor(handle.root)).toBe('Disable');
-  });
-});
-
 describe('disabled presentation persistence', () => {
-  test('should keep the Disabled presentation across stale ticks and restore the stash on re-enable', () => {
+  test('should keep the Disabled presentation across stale ticks and present Idle on re-enable', () => {
     const handle = makeSidebarHandle({
       initialStates: new Map([[HOOK_EVENT, HookRunState.SUCCESS]]),
       initialDisabled: new Set([HOOK_NAME]),
@@ -206,13 +204,31 @@ describe('disabled presentation persistence', () => {
 
     toggleHookFor(handle.root, HOOK_NAME);
     const reEnabledText = collectText(handle.root as FakeNode);
-    expect(reEnabledText).toContain('Success');
+    expect(reEnabledText).toContain('Idle');
+    expect(reEnabledText).not.toContain('Success');
     expect(reEnabledText).toContain('•');
     expect(toggleLabelFor(handle.root)).toBe('Disable');
+  });
+
+  test('should stay Idle against the stale pre-disable status until a newer run applies', () => {
+    const handle = makeSidebarHandle({
+      initialStates: new Map([[HOOK_EVENT, HookRunState.SUCCESS]]),
+      initialDisabled: new Set([HOOK_NAME]),
+    });
+
+    toggleHookFor(handle.root, HOOK_NAME);
+    expect(collectText(handle.root as FakeNode)).toContain('Idle');
 
     handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.SUCCESS, SUCCESS_STARTED_AT)]]));
-    const settledText = collectText(handle.root as FakeNode);
-    expect(settledText).toContain('Success');
+    const staleText = collectText(handle.root as FakeNode);
+    expect(staleText).toContain('Idle');
+    expect(staleText).not.toContain('Success');
+
+    // The first entry newer than the tombstone applies and clears it.
+    const freshStartedAt = Date.now() + 1;
+    handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.SUCCESS, freshStartedAt)]]));
+    const appliedText = collectText(handle.root as FakeNode);
+    expect(appliedText).toContain('Success');
     expect(toggleLabelFor(handle.root)).toBe('Disable');
   });
 });
@@ -244,26 +260,6 @@ describe('toggle button seeding and inertness', () => {
     expect(findClickableByContent(rendered as FakeNode, HOOK_NAME)).toBeUndefined();
     expect(findHookButton({ rendered, name: HOOK_NAME, labels: ['Show logs'] })).toBeUndefined();
     expect(findHookButton({ rendered, name: HOOK_NAME, labels: ['Disable', 'Enable'] })).toBeUndefined();
-  });
-});
-
-describe('echo convergence', () => {
-  test('should converge on the DISABLED echo transition', () => {
-    const handle = makeSidebarHandle();
-
-    handle.applyStatuses(new Map([[HOOK_EVENT, entryFor(HookRunState.DISABLED, DISABLED_STARTED_AT)]]));
-    const text = collectText(handle.root as FakeNode);
-    expect(text).toContain('Disabled');
-    expect(text).toContain('○');
-    expect(toggleLabelFor(handle.root)).toBe('Enable');
-
-    const container = findHookContainer(handle.root as FakeNode, HOOK_NAME);
-    const [nameRow] = (container as FakeNode).children as FakeNode[];
-    const [orb] = (nameRow as FakeNode).children as FakeNode[];
-    expect(orb?.props.fg).toBe(THEME.textMuted);
-
-    toggleHookFor(handle.root, HOOK_NAME);
-    expect(collectText(handle.root as FakeNode)).toContain('Idle');
   });
 });
 

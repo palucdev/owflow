@@ -20,7 +20,7 @@ export interface SidebarRowState {
   readonly label: unknown;
   readonly toggle: unknown;
   readonly disable: { current: boolean };
-  readonly stash: { current: string };
+  readonly reEnabledAt: { current: number };
 }
 
 export interface SidebarRowOptions {
@@ -47,7 +47,7 @@ interface ToggleHandlerContext {
   readonly orb: unknown;
   readonly label: unknown;
   readonly disable: { current: boolean };
-  readonly stash: { current: string };
+  readonly reEnabledAt: { current: number };
 }
 
 const buildToggleAction = (options: SidebarRowOptions, context: ToggleHandlerContext) => (event?: SidebarToggleEvent) => {
@@ -63,7 +63,11 @@ const buildToggleAction = (options: SidebarRowOptions, context: ToggleHandlerCon
   // snapshot re-delivery stays a dedup no-op instead of clobbering the flip.
   options.solid.setProp(context.toggle, 'content', shouldDisable ? ENABLE_ACTION : DISABLE_ACTION);
   options.solid.setProp(context.orb, 'content', shouldDisable ? HOLLOW_ORB : SOLID_ORB);
-  options.solid.setProp(context.label, 'content', shouldDisable ? DISABLED_LABEL : context.stash.current);
+  // Re-enable presents Idle (never the pre-disable label) and stamps the
+  // tombstone so stale pre-toggle snapshot entries cannot clobber the reset;
+  // disable clears it — D3 then owns the Disabled persistence.
+  options.solid.setProp(context.label, 'content', shouldDisable ? DISABLED_LABEL : statusLabelFor(undefined));
+  context.reEnabledAt.current = shouldDisable ? 0 : Date.now();
   options.onRowToggle?.(options.row, shouldDisable);
 };
 
@@ -158,17 +162,15 @@ const createSidebarButton = (
 };
 
 export const createSidebarRow = (options: SidebarRowOptions): SidebarRowResult => {
-  const { solid, theme, row, initialStatus } = options;
+  const { solid, theme, row } = options;
   const isDisabledInitially = options.initialDisabled?.has(row.name) ?? false;
   const disable: { current: boolean } = { current: isDisabledInitially };
   const seed = resolveRowSeed(options, isDisabledInitially);
-  // The stash mirrors the last real run-truth label so re-enable restores it;
-  // DISABLED transitions never write it (M-1). A DISABLED-seeded render must not
-  // poison it either: the pre-disable label is unknown at a fresh render, so a
-  // re-enable restores the default Idle label, never a stashed 'Disabled'.
-  const stash: { current: string } = {
-    current: statusLabelFor(initialStatus === HookRunState.DISABLED ? undefined : initialStatus),
-  };
+  // Tombstone holder: a re-enable stamps Date.now() here so poll entries with
+  // startedAt at or before the toggle are skipped as stale pre-disable truth
+  // (hasAppliedStatusStylesToRows clears it on the first newer entry); 0
+  // means inactive.
+  const reEnabledAt: { current: number } = { current: 0 };
   const orb = txt({ solid, content: seed.orbContent, foreground: seed.orbForeground, extra: { flexShrink: 0 } });
   const name = txt({ solid, content: row.name, foreground: theme.text });
   const label = txt({ solid, content: seed.label, foreground: theme.textMuted });
@@ -187,7 +189,7 @@ export const createSidebarRow = (options: SidebarRowOptions): SidebarRowResult =
     content: seed.toggleContent,
     onAction: (event) => toggleAction.current?.(event),
   });
-  toggleAction.current = buildToggleAction(options, { toggle: toggleButton.label, orb, label, disable, stash });
+  toggleAction.current = buildToggleAction(options, { toggle: toggleButton.label, orb, label, disable, reEnabledAt });
   const buttonsNode = createElementNode({
     solid,
     tag: 'box',
@@ -205,7 +207,7 @@ export const createSidebarRow = (options: SidebarRowOptions): SidebarRowResult =
     children: [hookRowNode, buttonsNode],
   });
 
-  return { line: lineNode, nodes: { orb, label, toggle: toggleButton.label, disable, stash }, initialKey: seed.key };
+  return { line: lineNode, nodes: { orb, label, toggle: toggleButton.label, disable, reEnabledAt }, initialKey: seed.key };
 };
 
 export interface PopulateRowsOptions {

@@ -1,6 +1,6 @@
 import type { TuiPluginApi, TuiPluginModule } from '@opencode-ai/plugin/tui';
 import { readSessionLatestLogs, resolveHooksDisableFile, resolveHooksLogFile, resolveHooksStatusFile } from './hooks/hooks-persistence.js';
-import type { HookRunState, HookRuntimeEntry } from './types/hook-types.js';
+import { HookRunState, type HookRuntimeEntry } from './types/hook-types.js';
 import { getActiveDialogHandle, openHookLogPopup } from './tui/hooks-dialogs.js';
 import { setupStatusPolling } from './tui/hooks-polling.js';
 import { buildActiveHooksView, type ActiveHookRow, type ActiveHooksView } from './tui/hooks-presenter.js';
@@ -40,7 +40,10 @@ const loadInitialSessionStates = (directory: string, options: SessionStateOption
       const rowLogFile = resolveHooksLogFile(directory, row.name);
       const sessionLogs = readSessionLatestLogs(rowLogFile, options.sessionID);
       const rec = sessionLogs.get(row.event);
-      if (rec) {
+      // DISABLED is control state, never run truth: the disabled presentation
+      // seeds from the disable file (initialDisabled/D3), so a trailing
+      // DISABLED echo record must leave the row Idle until the next real run.
+      if (rec && rec.status !== HookRunState.DISABLED) {
         initialStates.set(row.event, rec.status);
       }
     } catch {
