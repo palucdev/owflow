@@ -93,7 +93,8 @@ const writeSessionHookLogRecord = (logFile: string, record: { readonly status: s
 
 const mockFastStatusPolling = (): void => {
   const realSetInterval = setInterval;
-  spyOn(globalThis, 'setInterval').mockImplementation(((callback: TimerHandler) => realSetInterval(callback, POLL_INTERVAL_MS)) as typeof setInterval);
+  spyOn(globalThis, 'setInterval').mockImplementation(((callback: TimerHandler) =>
+    realSetInterval(callback, POLL_INTERVAL_MS)) as typeof setInterval);
 };
 
 describe('disabled-seeded render', () => {
@@ -191,7 +192,12 @@ describe('fresh render after re-enable', () => {
     const { runtime } = makeSolid();
     await registerActiveHooksSidebar({ api, directory: workspace.temporaryDirectory, loadSolid: async () => runtime, config: slotConfig(workspace) });
 
-    writeStatusSnapshot(workspace.statusFile, { event: HOOK_EVENT, status: HookRunState.DISABLED, startedAt: DISABLED_STARTED_AT, sessionID: SESSION_SLOT });
+    writeStatusSnapshot(workspace.statusFile, {
+      event: HOOK_EVENT,
+      status: HookRunState.DISABLED,
+      startedAt: DISABLED_STARTED_AT,
+      sessionID: SESSION_SLOT,
+    });
     await wait(POLL_SETTLE_MS);
 
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });

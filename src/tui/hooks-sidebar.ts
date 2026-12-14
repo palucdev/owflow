@@ -57,8 +57,7 @@ const isStalePreReEnableEntry = (options: StaleEntryOptions): boolean =>
   // at or before the toggle are stale pre-disable truth and must not clobber
   // the reset (the dedup key stays 'idle'). An absent entry is stale by the
   // same measure — its status predates the toggle.
-  options.nodes.reEnabledAt.current > 0 &&
-  (options.entry === undefined || options.entry.startedAt <= options.nodes.reEnabledAt.current);
+  options.nodes.reEnabledAt.current > 0 && (options.entry === undefined || options.entry.startedAt <= options.nodes.reEnabledAt.current);
 
 interface SameScopeEchoOptions {
   readonly status: HookRunState | undefined;
