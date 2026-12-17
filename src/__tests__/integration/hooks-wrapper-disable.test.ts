@@ -7,7 +7,7 @@ import { removeDisableEntry, writeDisableEntry } from '../../tui/disable-file-st
 import { DEFAULT_HOOK_CONTENT, EXECUTABLE_MODE } from '../fixtures/hooks/hooks-wrapper-fixtures.js';
 import { isSymlinkCreationSupported } from '../fixtures/hooks/platform-support.js';
 import { removeScratchDirectory } from '../fixtures/hooks/scratch-cleanup.js';
-import { writeDisableFile } from '../tui/bridge-files.js';
+import { disableDocumentContent } from '../fixtures/virtual-fs.js';
 
 const SPAWN_COUNT_DISABLED_HOOK = 0;
 const SPAWN_COUNT_SINGLE_HOOK = 1;
@@ -63,7 +63,7 @@ describe('hooks-wrapper (session-disabled dispatch)', () => {
     const root = path.join(SCRATCH_ROOT, 'suppressed-noop');
     makeHookScript({ root, name: 'session-idle.sh' });
     const { statusFile, logFile, disableFile } = scratchPaths(root);
-    writeDisableFile(disableFile, { 'session-idle': ['ses_disable_1'] });
+    fs.writeFileSync(disableFile, disableDocumentContent({ 'session-idle': ['ses_disable_1'] }));
     const ended: string[] = [];
     const spawnSpy = spyOn(Bun, 'spawn');
     try {
@@ -94,7 +94,7 @@ describe('hooks-wrapper (disabled record dedup)', () => {
     const root = path.join(SCRATCH_ROOT, 'record-once-per-transition');
     makeHookScript({ root, name: 'session-idle.sh' });
     const { statusFile, logFile, disableFile } = scratchPaths(root);
-    writeDisableFile(disableFile, { 'session-idle': ['ses_first', 'ses_second'] });
+    fs.writeFileSync(disableFile, disableDocumentContent({ 'session-idle': ['ses_first', 'ses_second'] }));
     const wrapper = new HooksWrapper(root, { statusFile, logFile, disableFile });
 
     await wrapper.runHook({ event: HostEventName.SessionIdle, input: makeHostPayload(HostEventName.SessionIdle, 'ses_first') });
@@ -116,7 +116,7 @@ describe('hooks-wrapper (mixed dispatch isolation)', () => {
     makeHookScript({ root, name: 'session-idle.sh' });
     makeHookScript({ root, name: 'chat-message.sh' });
     const { statusFile, logFile, disableFile } = scratchPaths(root);
-    writeDisableFile(disableFile, { 'session-idle': ['ses_mix'] });
+    fs.writeFileSync(disableFile, disableDocumentContent({ 'session-idle': ['ses_mix'] }));
     const spawnSpy = spyOn(Bun, 'spawn');
     try {
       const wrapper = new HooksWrapper(root, { statusFile, logFile, disableFile });
@@ -231,7 +231,7 @@ describe('hooks-wrapper (fail-safe disable decode)', () => {
         root: path.join(SCRATCH_ROOT, 'symlinked-disable-file'),
         prepareDisableFile: (file) => {
           const realFile = `${file}.real`;
-          writeDisableFile(realFile, { 'session-idle': ['ses_failsafe'] });
+          fs.writeFileSync(realFile, disableDocumentContent({ 'session-idle': ['ses_failsafe'] }));
           fs.symlinkSync(realFile, file);
         },
       });

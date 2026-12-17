@@ -15,7 +15,7 @@ import {
 } from '../../hooks/hooks-persistence.js';
 import { createTestEnvironmentConfig } from '../../utils/environment-config.js';
 import { removeScratchDirectory } from '../fixtures/hooks/scratch-cleanup.js';
-import { writeStatusSnapshot } from '../tui/bridge-files.js';
+import { statusSnapshotContent } from '../fixtures/virtual-fs.js';
 
 const ROTATION_MAX_BYTES = 20;
 const LARGE_LOG_BYTES = 50;
@@ -107,7 +107,10 @@ test('should parse a DISABLED entry under the version-1 snapshot reader unchange
   const root = path.join(SCRATCH_ROOT, 'snapshot-disabled');
   fs.mkdirSync(root, { recursive: true });
   const statusFile = path.join(root, 'status.json');
-  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: HookRunState.DISABLED, startedAt: 1, sessionID: 'ses-123' });
+  fs.writeFileSync(
+    statusFile,
+    statusSnapshotContent({ event: 'tool.execute.before', status: HookRunState.DISABLED, startedAt: 1, sessionID: 'ses-123' }),
+  );
 
   const result = readHookStatusSnapshot(statusFile);
   expect(result.kind).toBe('ok');

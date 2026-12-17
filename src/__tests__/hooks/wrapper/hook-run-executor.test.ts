@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CircuitBreakerTracker } from '../../../hooks/runtime/circuit-breaker.js';
@@ -9,7 +9,7 @@ import { executeHookRun, type HookRunDependencies } from '../../../hooks/wrapper
 import { HookEventName, HookRunState, type HookRegistryEntry } from '../../../types/hook-types.js';
 import { removeScratchDirectory } from '../../fixtures/hooks/scratch-cleanup.js';
 import { bashInterpreter } from '../../fixtures/hooks/platform-support.js';
-import { writeDisableFile } from '../../tui/bridge-files.js';
+import { disableDocumentContent, installVirtualFs } from '../../fixtures/virtual-fs.js';
 
 const EXECUTABLE_MODE = 0o755;
 const CIRCUIT_FAILURE_COUNT = 4;
@@ -167,12 +167,22 @@ describe('hook-run-executor (open circuit)', () => {
 });
 
 describe('hook-run-executor (session-disabled runs)', () => {
+  beforeEach(() => {
+    // No script file or bash needed here: the disable gate returns before the
+    // interpreter and spawn checks, so this describe runs on the virtual fs.
+    installVirtualFs('hook-run-executor-disabled');
+  });
+
+  afterEach(() => {
+    mock.restore();
+  });
+
   test('should resolve without spawning and record DISABLED when the hook is disabled for the session', async () => {
     const root = path.join(SCRATCH_ROOT, 'disabled-run');
     fs.mkdirSync(root, { recursive: true });
     const ended: string[] = [];
     const dependencies = makeDependencies(root, ended);
-    writeDisableFile(path.join(root, 'disabled.json'), { 'tool-execute-before': ['ses_exec'] });
+    fs.writeFileSync(path.join(root, 'disabled.json'), disableDocumentContent({ 'tool-execute-before': ['ses_exec'] }));
     // No script file or bash needed: a disabled dispatch returns before the interpreter and spawn checks.
     const entry = makeEntry(path.join(root, 'tool-execute-before.sh'), false);
 
@@ -193,12 +203,22 @@ describe('hook-run-executor (session-disabled runs)', () => {
 });
 
 describe('hook-run-executor (disable precedence and totality)', () => {
+  beforeEach(() => {
+    // Same virtual scope as the session-disabled describe: every dispatch here
+    // is intercepted by the disable gate before any real script is needed.
+    installVirtualFs('hook-run-executor-precedence');
+  });
+
+  afterEach(() => {
+    mock.restore();
+  });
+
   test('should let a deliberate disable win over a tripped circuit breaker', async () => {
     const root = path.join(SCRATCH_ROOT, 'disable-over-circuit');
     fs.mkdirSync(root, { recursive: true });
     const ended: string[] = [];
     const dependencies = makeDependencies(root, ended);
-    writeDisableFile(path.join(root, 'disabled.json'), { 'tool-execute-before': ['ses_exec'] });
+    fs.writeFileSync(path.join(root, 'disabled.json'), disableDocumentContent({ 'tool-execute-before': ['ses_exec'] }));
     const entry = makeEntry(path.join(root, 'tool-execute-before.sh'), false);
 
     const now = Date.now();

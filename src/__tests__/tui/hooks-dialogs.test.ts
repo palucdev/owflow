@@ -6,7 +6,6 @@ import { registerActiveHooksSidebar } from '../../tui.js';
 import { getActiveDialogHandle } from '../../tui/hooks-dialogs.js';
 import type { SolidRuntime } from '../../tui/primitives.js';
 import { HookRunState, type HookRunLogRecord } from '../../types/hook-types.js';
-import { writeStatusSnapshot } from './bridge-files.js';
 import { openDetailFor, openLogsFrom } from './hook-drivers.js';
 import {
   collectText,
@@ -18,7 +17,7 @@ import {
   renderSidebarSlot,
   type FakeNode,
 } from './primitives.js';
-import { createWorkspaceHarness } from './workspace.js';
+import { createVirtualFsHarness, logRecordLine, statusSnapshotContent } from '../fixtures/virtual-fs.js';
 
 const MOCKED_NOW_MS = 100;
 const PENDING_STARTED_AT_MS = 200;
@@ -27,7 +26,7 @@ const MODAL_STARTED_AT_MS = 1000;
 const MODAL_RUN_DURATION_MS = 250;
 const EXPECTED_LOGS_DIALOG_COUNT = 2;
 
-const workspaceHarness = createWorkspaceHarness('tui-dialogs');
+const workspaceHarness = createVirtualFsHarness('tui-dialogs');
 
 const mockHookFileResolvers = (logFile: string): void => {
   spyOn(hookLogs, 'resolveHooksStatusFile').mockReturnValue(workspaceHarness.workspace().statusFile);
@@ -35,7 +34,7 @@ const mockHookFileResolvers = (logFile: string): void => {
 };
 
 const writeHookLogFile = (logFile: string, record: HookRunLogRecord): void => {
-  fs.writeFileSync(logFile, `${JSON.stringify(record)}\n`, 'utf8');
+  fs.writeFileSync(logFile, logRecordLine(record), 'utf8');
 };
 
 const registerSidebarWithFake = async (runtime: SolidRuntime): Promise<ReturnType<typeof makeFakeApi>> => {
@@ -58,7 +57,7 @@ const registerInProgressSidebar = async (): Promise<ReturnType<typeof makeFakeAp
       stderr: 'in-progress stderr line 1\n',
     }),
   );
-  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: 'pending', startedAt: PENDING_STARTED_AT_MS });
+  fs.writeFileSync(statusFile, statusSnapshotContent({ event: 'tool.execute.before', status: 'pending', startedAt: PENDING_STARTED_AT_MS }));
   mockHookFileResolvers(logFile);
   return registerSidebarWithFake(makeSolid().runtime);
 };
@@ -66,14 +65,17 @@ const registerInProgressSidebar = async (): Promise<ReturnType<typeof makeFakeAp
 const registerGuardedSidebar = async () => {
   const { temporaryDirectory, statusFile } = workspaceHarness.workspace();
   const now = Date.now();
-  writeStatusSnapshot(statusFile, {
-    event: 'session.idle',
-    status: 'failure',
-    startedAt: now - FAILURE_FLOW_MS,
-    finishedAt: now,
-    durationMs: FAILURE_FLOW_MS,
-    reason: 'build failed',
-  });
+  fs.writeFileSync(
+    statusFile,
+    statusSnapshotContent({
+      event: 'session.idle',
+      status: 'failure',
+      startedAt: now - FAILURE_FLOW_MS,
+      finishedAt: now,
+      durationMs: FAILURE_FLOW_MS,
+      reason: 'build failed',
+    }),
+  );
   mockHookFileResolvers(path.join(temporaryDirectory, 'hook-logs.jsonl'));
   const { runtime, withRenderContext } = makeContextGuardedRuntime(makeSolid().runtime);
   const { slots, dialogCalls } = await registerSidebarWithFake(runtime);
@@ -94,14 +96,17 @@ const registerSuccessRunSidebar = async (): Promise<ReturnType<typeof makeFakeAp
       stdout: 'sample stdout output\nsecond line\n',
     }),
   );
-  writeStatusSnapshot(statusFile, {
-    event: 'tool.execute.before',
-    status: HookRunState.SUCCESS,
-    startedAt: MODAL_STARTED_AT_MS,
-    finishedAt: MODAL_STARTED_AT_MS + MODAL_RUN_DURATION_MS,
-    durationMs: MODAL_RUN_DURATION_MS,
-    exitCode: 0,
-  });
+  fs.writeFileSync(
+    statusFile,
+    statusSnapshotContent({
+      event: 'tool.execute.before',
+      status: HookRunState.SUCCESS,
+      startedAt: MODAL_STARTED_AT_MS,
+      finishedAt: MODAL_STARTED_AT_MS + MODAL_RUN_DURATION_MS,
+      durationMs: MODAL_RUN_DURATION_MS,
+      exitCode: 0,
+    }),
+  );
   spyOn(Date, 'now').mockReturnValue(0);
   mockHookFileResolvers(logFile);
   return registerSidebarWithFake(makeSolid().runtime);
@@ -144,7 +149,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   mock.restore();
-  workspaceHarness.teardown();
 });
 
 test('should open detail popup and navigate to logs when runs exist', async () => {

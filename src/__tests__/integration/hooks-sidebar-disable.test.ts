@@ -8,7 +8,7 @@ import { writeDisableEntry, removeDisableEntry } from '../../tui/disable-file-st
 import { buildActiveHooksView, type ActiveHookRow } from '../../tui/hooks-presenter.js';
 import { materializeSidebar, type SidebarMaterializeOptions, type SidebarRenderHandle } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig, type EnvironmentConfig } from '../../utils/environment-config.js';
-import { writeDisableFile } from '../tui/bridge-files.js';
+import { disableDocumentContent } from '../fixtures/virtual-fs.js';
 import { findHookButton, openDetailFor, toggleHookFor } from '../tui/hook-drivers.js';
 import { collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot, THEME, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness, type TemporaryWorkspace } from '../tui/workspace.js';
@@ -236,7 +236,7 @@ describe('disabled presentation persistence', () => {
 describe('toggle button seeding and inertness', () => {
   test('should seed the full Disabled presentation from the disable file at slot render', async () => {
     const workspace = workspaceHarness.workspace();
-    writeDisableFile(workspace.disableFile, { [HOOK_NAME]: [SESSION_SLOT] });
+    fs.writeFileSync(workspace.disableFile, disableDocumentContent({ [HOOK_NAME]: [SESSION_SLOT] }));
     const { slots } = await registerSidebarWith(slotConfig(workspace));
 
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });

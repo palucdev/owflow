@@ -6,7 +6,7 @@ import { HookEventName, HookRunState } from '../../types/hook-types.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { resolveSessionRecords } from '../../tui/hooks-dialogs-records.js';
 import { formatHookRunSummary } from '../../tui/hooks-presenter.js';
-import { writeStatusSnapshot } from '../tui/bridge-files.js';
+import { statusSnapshotContent } from '../fixtures/virtual-fs.js';
 import { openDetailFor, openLogsFrom } from '../tui/hook-drivers.js';
 import { collectText, makeFakeApi, makeLogRecord, makeSolid, renderSidebarSlot, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness } from '../tui/workspace.js';
@@ -38,14 +38,17 @@ afterEach(() => {
 describe('disabled snapshot record append', () => {
   test("should append a DISABLED snapshot entry as a runtime record in the row's log records", () => {
     const { temporaryDirectory, statusFile } = workspaceHarness.workspace();
-    writeStatusSnapshot(statusFile, {
-      event: HookEventName.ToolExecuteBefore,
-      status: HookRunState.DISABLED,
-      startedAt: DISABLED_STARTED_AT_MS,
-      finishedAt: DISABLED_FINISHED_AT_MS,
-      durationMs: DISABLED_DURATION_MS,
-      sessionID: SESSION_SLOT,
-    });
+    fs.writeFileSync(
+      statusFile,
+      statusSnapshotContent({
+        event: HookEventName.ToolExecuteBefore,
+        status: HookRunState.DISABLED,
+        startedAt: DISABLED_STARTED_AT_MS,
+        finishedAt: DISABLED_FINISHED_AT_MS,
+        durationMs: DISABLED_DURATION_MS,
+        sessionID: SESSION_SLOT,
+      }),
+    );
 
     const records = resolveSessionRecords({
       logFile: path.join(temporaryDirectory, 'missing-logs.jsonl'),

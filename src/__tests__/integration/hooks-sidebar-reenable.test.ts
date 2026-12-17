@@ -9,7 +9,7 @@ import { writeDisableEntry, removeDisableEntry } from '../../tui/disable-file-st
 import { buildActiveHooksView, type ActiveHookRow } from '../../tui/hooks-presenter.js';
 import { materializeSidebar, type SidebarMaterializeOptions, type SidebarRenderHandle } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig, type EnvironmentConfig } from '../../utils/environment-config.js';
-import { writeStatusSnapshot } from '../tui/bridge-files.js';
+import { statusSnapshotContent } from '../fixtures/virtual-fs.js';
 import { findHookButton, findHookContainer, toggleHookFor } from '../tui/hook-drivers.js';
 import { collectText, makeFakeApi, makeSolid, noop, renderSidebarSlot, wait, THEME, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness, type TemporaryWorkspace } from '../tui/workspace.js';
@@ -192,12 +192,15 @@ describe('fresh render after re-enable', () => {
     const { runtime } = makeSolid();
     await registerActiveHooksSidebar({ api, directory: workspace.temporaryDirectory, loadSolid: async () => runtime, config: slotConfig(workspace) });
 
-    writeStatusSnapshot(workspace.statusFile, {
-      event: HOOK_EVENT,
-      status: HookRunState.DISABLED,
-      startedAt: DISABLED_STARTED_AT,
-      sessionID: SESSION_SLOT,
-    });
+    fs.writeFileSync(
+      workspace.statusFile,
+      statusSnapshotContent({
+        event: HOOK_EVENT,
+        status: HookRunState.DISABLED,
+        startedAt: DISABLED_STARTED_AT,
+        sessionID: SESSION_SLOT,
+      }),
+    );
     await wait(POLL_SETTLE_MS);
 
     const rendered = renderSidebarSlot({ slots, sessionID: SESSION_SLOT });

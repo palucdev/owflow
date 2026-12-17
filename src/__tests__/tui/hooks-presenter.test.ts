@@ -1,14 +1,13 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
-import fs from 'node:fs';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { buildActiveHooksView, colorForStatus, formatHookLogsMessage, formatHookRunSummary, statusLabelFor } from '../../tui/hooks-presenter.js';
 import { HookEventName, HookRunState, type HookRunLogRecord } from '../../types/hook-types.js';
 import { THEME, makeLogRecord } from './primitives.js';
-import { createWorkspaceHarness } from './workspace.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
 
 const TRUNCATION_LIMIT = 40;
 
-const workspaceHarness = createWorkspaceHarness('tui-formatting');
+const workspaceHarness = createVirtualFsHarness('tui-formatting');
 
 const makeErrorLogRecord = (): HookRunLogRecord =>
   makeLogRecord({
@@ -25,15 +24,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  workspaceHarness.teardown();
+  mock.restore();
 });
 
 test('buildActiveHooksView should return active hook rows from the hooks directory', () => {
-  const { temporaryDirectory, hooksDirectory } = workspaceHarness.workspace();
-  fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
-  fs.writeFileSync(path.join(hooksDirectory, 'config.sh'), '');
+  const workspace = workspaceHarness.workspace();
+  workspace.write(path.join(workspace.hooksDirectory, 'tool-execute-before.sh'), '');
+  workspace.write(path.join(workspace.hooksDirectory, 'config.sh'), '');
 
-  const view = buildActiveHooksView(temporaryDirectory);
+  const view = buildActiveHooksView(workspace.temporaryDirectory);
   expect(view.title).toBe('Active hooks:');
   expect(view.rows).toEqual([
     { name: 'config', event: HookEventName.Config },

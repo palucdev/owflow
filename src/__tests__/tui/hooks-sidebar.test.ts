@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
-import fs from 'node:fs';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { HookRunState } from '../../types/hook-types.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
@@ -8,16 +7,16 @@ import { materializeSidebar } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig } from '../../utils/environment-config.js';
 import { findHookButton } from './hook-drivers.js';
 import { THEME, collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot } from './primitives.js';
-import { createWorkspaceHarness } from './workspace.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
 
 const SIDEBAR_SLOT_ORDER = 50;
 const PENDING_STARTED_AT = 100;
 
-const workspaceHarness = createWorkspaceHarness('tui-sidebar');
+const workspaceHarness = createVirtualFsHarness('tui-sidebar');
 
 const writeToolExecuteBeforeHook = (): void => {
-  const { hooksDirectory } = workspaceHarness.workspace();
-  fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
+  const workspace = workspaceHarness.workspace();
+  workspace.write(path.join(workspace.hooksDirectory, 'tool-execute-before.sh'), '');
 };
 
 beforeEach(() => {
@@ -25,7 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  workspaceHarness.teardown();
+  mock.restore();
 });
 
 test('should register the sidebar slot and render active hooks or (none) when empty', async () => {
