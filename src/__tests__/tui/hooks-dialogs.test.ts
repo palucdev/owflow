@@ -4,7 +4,6 @@ import path from 'node:path';
 import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { getActiveDialogHandle } from '../../tui/hooks-dialogs.js';
-import type { SolidRuntime } from '../../tui/primitives.js';
 import { HookRunState, type HookRunLogRecord } from '../../types/hook-types.js';
 import { openDetailFor, openLogsFrom } from './hook-drivers.js';
 import {
@@ -18,6 +17,7 @@ import {
   type FakeNode,
 } from './primitives.js';
 import { createVirtualFsHarness, logRecordLine, statusSnapshotContent } from '../fixtures/virtual-fs.js';
+import type { SolidRuntime } from '../../types/tui/tui-types.js';
 
 const MOCKED_NOW_MS = 100;
 const PENDING_STARTED_AT_MS = 200;

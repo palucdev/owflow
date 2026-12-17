@@ -1,21 +1,11 @@
 import path from 'node:path';
 import { scanHooks } from '../hooks/hooks-registry.js';
-import { HookDigestMode, HookRunState, type EventName, type HookRunLogRecord } from '../types/hook-types.js';
+import { HookDigestMode, HookRunState, type HookRunLogRecord } from '../types/hook-types.js';
 import { hooksDirectory } from '../utils/workflow-paths.js';
-import type { SidebarTheme } from './primitives.js';
+import type { ActiveHooksView, SidebarTheme } from '../types/tui/sidebar-types.js';
 
 const ACTIVE_HOOKS_TITLE = 'Active hooks:';
 const RUN_SUMMARY_MAX_CHARS = 4000;
-
-export interface ActiveHookRow {
-  readonly name: string;
-  readonly event: EventName;
-}
-
-export interface ActiveHooksView {
-  readonly title: string;
-  readonly rows: readonly ActiveHookRow[];
-}
 
 export const buildActiveHooksView = (directory: string): ActiveHooksView => {
   const scan = scanHooks(hooksDirectory(directory), { mode: HookDigestMode.Report });

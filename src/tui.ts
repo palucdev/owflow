@@ -3,25 +3,13 @@ import { readSessionLatestLogs, resolveHooksDisableFile, resolveHooksLogFile, re
 import { HookRunState, type HookRuntimeEntry } from './types/hook-types.js';
 import { getActiveDialogHandle, openHookLogPopup } from './tui/hooks-dialogs.js';
 import { setupStatusPolling } from './tui/hooks-polling.js';
-import { buildActiveHooksView, type ActiveHookRow, type ActiveHooksView } from './tui/hooks-presenter.js';
-import { materializeSidebar, type SidebarRenderHandle } from './tui/hooks-sidebar.js';
+import type { ActiveHookRow, ActiveHooksView, SidebarRenderHandle, SidebarTheme } from './types/tui/sidebar-types.js';
+import type { SlotHandlerContext, SolidRuntime } from './types/tui/tui-types.js';
 import { readDisabledStems, removeDisableEntry, writeDisableEntry } from './tui/disable-file-store.js';
-import { loadSolidRuntime, type SidebarTheme, type SolidRuntime } from './tui/primitives.js';
 import { createDefaultEnvironmentConfig, type EnvironmentConfig } from './utils/environment-config.js';
-
-export {
-  buildActiveHooksView,
-  colorForStatus,
-  formatHookLogsMessage,
-  formatHookRunSummary,
-  statusLabelFor,
-  type ActiveHookRow,
-  type ActiveHooksView,
-} from './tui/hooks-presenter.js';
-export { buildHookLogsBody, buildHookRunDetailBody } from './tui/hooks-dialogs-bodies.js';
-export { getActiveDialogHandle, type ActiveDialogHandle } from './tui/hooks-dialogs.js';
-export { materializeSidebar, type SidebarRenderHandle } from './tui/hooks-sidebar.js';
-export { type SidebarTheme, type SolidRuntime } from './tui/primitives.js';
+import { buildActiveHooksView } from './tui/hooks-presenter.js';
+import { loadSolidRuntime } from './tui/primitives.js';
+import { materializeSidebar } from './tui/hooks-sidebar.js';
 
 const SIDEBAR_SLOT = 'sidebar_content';
 
@@ -52,19 +40,6 @@ const loadInitialSessionStates = (directory: string, options: SessionStateOption
   }
   return initialStates;
 };
-
-interface SlotHandlerContext {
-  readonly api: TuiPluginApi;
-  readonly solid: SolidRuntime;
-  readonly directory: string;
-  readonly view: ActiveHooksView;
-  readonly statusFile: string;
-  readonly disableFile: string;
-  readonly isPollingEnabled: boolean;
-  readonly handles: SidebarRenderHandle[];
-  readonly statusContainer: { current: Map<string, HookRuntimeEntry> };
-  readonly sessionEpochs: Map<string, number>;
-}
 
 const resolveSessionEpoch = (sessionEpochs: Map<string, number>, sessionID = ''): number => {
   const existing = sessionEpochs.get(sessionID);

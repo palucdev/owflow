@@ -1,9 +1,9 @@
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui';
-import type { EventName, HookRuntimeEntry } from '../types/hook-types.js';
-import type { ActiveHookRow } from './hooks-presenter.js';
-import type { SidebarTheme, SolidElement, SolidRuntime } from './primitives.js';
 import { buildHookLogsBody, buildHookRunDetailBody } from './hooks-dialogs-bodies.js';
 import { createIdleRecord, resolveSessionRecords } from './hooks-dialogs-records.js';
+import type { ActiveDialogHandle, SolidElement, SolidRuntime } from '../types/tui/tui-types.js';
+import type { ActiveHookRow, SidebarTheme } from '../types/tui/sidebar-types.js';
+import type { HookRuntimeEntry } from '../types/hook-types.js';
 
 const DETAIL_DIALOG_SIZE = 'large';
 
@@ -12,14 +12,6 @@ const DEFAULT_TERMINAL_HEIGHT = 24;
 const HEIGHT_SCALE_NUMERATOR = 3;
 const HEIGHT_SCALE_DENOMINATOR = 4;
 const HEIGHT_OFFSET = 8;
-
-export interface ActiveDialogHandle {
-  readonly event: EventName;
-  readonly row: ActiveHookRow;
-  readonly notBefore: number;
-  readonly sessionID?: string;
-  readonly dispose: () => void;
-}
 
 class DialogStateManager {
   private activeHandle: ActiveDialogHandle | undefined;

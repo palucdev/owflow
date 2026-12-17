@@ -1,17 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseDisableDocument, type DisableDocument } from '../hooks/runtime/disable-document.js';
-
-export interface DisableEntryOptions {
-  readonly file: string;
-  readonly stem: string;
-  readonly scope: string;
-}
-
-export interface DisabledStemsOptions {
-  readonly file: string;
-  readonly scope: string;
-}
+import type { DisabledStemsOptions, DisableEntryOptions } from '../types/tui/tui-types.js';
 
 const DIRECTORY_PERMISSIONS = 0o700;
 const DISABLE_FILE_PERMISSIONS = 0o600;

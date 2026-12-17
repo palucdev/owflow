@@ -1,15 +1,7 @@
 import { HookRunState, type HookRunLogRecord, type HookRuntimeEntry } from '../types/hook-types.js';
-import type { ActiveHookRow } from './hooks-presenter.js';
 import { readHookStatusSnapshot, readSessionHookLogs } from '../hooks/hooks-persistence.js';
-
-export interface ResolveSessionRecordsOptions {
-  readonly logFile: string;
-  readonly row: ActiveHookRow;
-  readonly notBefore: number;
-  readonly sessionID?: string;
-  readonly statusFile?: string;
-  readonly fallbackEntry?: HookRuntimeEntry;
-}
+import type { ActiveHookRow } from '../types/tui/sidebar-types.js';
+import type { ResolveSessionRecordsOptions } from '../types/tui/tui-types.js';
 
 export const createIdleRecord = (row: ActiveHookRow, sessionID?: string): HookRunLogRecord => ({
   version: 1,

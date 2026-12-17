@@ -1,6 +1,7 @@
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui';
 import { HookEventName, HookRunState, type HookRunLogRecord } from '../../hooks/hooks-persistence.js';
-import type { SidebarTheme, SolidRuntime } from '../../tui/primitives.js';
+import type { SolidRuntime } from '../../types/tui/tui-types.js';
+import type { SidebarTheme } from '../../types/tui/sidebar-types.js';
 
 export interface FakeNode {
   tag: string;

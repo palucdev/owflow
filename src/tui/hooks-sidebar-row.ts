@@ -1,54 +1,8 @@
-import { colorForStatus, statusLabelFor, type ActiveHookRow } from './hooks-presenter.js';
-import { createElementNode, txt, type SidebarTheme, type SolidRuntime } from './primitives.js';
-import { HookRunState } from '../types/hook-types.js';
-
-const EMPTY_HOOKS_NAME = '(none)';
-const SHOW_LOGS_LABEL = 'Show logs';
-const DISABLE_ACTION = 'Disable';
-export const ENABLE_ACTION = 'Enable';
-const SOLID_ORB = '•';
-export const HOLLOW_ORB = '○';
-const DISABLED_LABEL = 'Disabled';
-const BUTTONS_INDENT = '  ';
-
-export interface SidebarToggleEvent {
-  stopPropagation(): void;
-}
-
-export interface SidebarRowState {
-  readonly orb: unknown;
-  readonly label: unknown;
-  readonly toggle: unknown;
-  readonly disable: { current: boolean };
-  readonly reEnabledAt: { current: number };
-}
-
-export interface SidebarRowOptions {
-  readonly solid: SolidRuntime;
-  readonly theme: SidebarTheme;
-  readonly row: ActiveHookRow;
-  readonly initialStatus?: HookRunState;
-  readonly isInteractive: boolean;
-  readonly isDisposed: () => boolean;
-  readonly onShowLogs: (row: ActiveHookRow, theme: SidebarTheme) => void;
-  readonly onRowHover: () => void;
-  readonly onRowToggle?: (row: ActiveHookRow, shouldDisable: boolean) => void;
-  readonly initialDisabled?: ReadonlySet<string>;
-}
-
-export interface SidebarRowResult {
-  readonly line: unknown;
-  readonly nodes: SidebarRowState;
-  readonly initialKey: string;
-}
-
-interface ToggleHandlerContext {
-  readonly toggle: unknown;
-  readonly orb: unknown;
-  readonly label: unknown;
-  readonly disable: { current: boolean };
-  readonly reEnabledAt: { current: number };
-}
+import { HookRunState } from "../types/hook-types.js";
+import type { PopulateSidebarRowsOptions, SidebarRowOptions, SidebarRowResult, SidebarRowSeed, SidebarToggleEvent } from "../types/tui/sidebar-types.js";
+import type { ToggleHandlerContext } from "../types/tui/tui-types.js";
+import { colorForStatus, statusLabelFor } from "./hooks-presenter.js";
+import { BUTTONS_INDENT, createElementNode, DISABLE_ACTION, DISABLED_LABEL, EMPTY_HOOKS_NAME, ENABLE_ACTION, HOLLOW_ORB, SHOW_LOGS_LABEL, SOLID_ORB, txt } from "./primitives.js";
 
 const buildToggleAction = (options: SidebarRowOptions, context: ToggleHandlerContext) => (event?: SidebarToggleEvent) => {
   // CR6: stopPropagation is kept as defense — OpenTUI mouse events bubble to
@@ -71,16 +25,7 @@ const buildToggleAction = (options: SidebarRowOptions, context: ToggleHandlerCon
   options.onRowToggle?.(options.row, shouldDisable);
 };
 
-interface RowSeed {
-  readonly status: HookRunState | undefined;
-  readonly key: string;
-  readonly label: string;
-  readonly orbContent: string;
-  readonly orbForeground: unknown;
-  readonly toggleContent: string;
-}
-
-const resolveRowSeed = (options: SidebarRowOptions, isDisabledInitially: boolean): RowSeed => {
+const resolveRowSeed = (options: SidebarRowOptions, isDisabledInitially: boolean): SidebarRowSeed => {
   const { initialStatus, theme } = options;
   if (!isDisabledInitially) {
     return {
@@ -210,23 +155,7 @@ export const createSidebarRow = (options: SidebarRowOptions): SidebarRowResult =
   return { line: lineNode, nodes: { orb, label, toggle: toggleButton.label, disable, reEnabledAt }, initialKey: seed.key };
 };
 
-export interface PopulateRowsOptions {
-  readonly viewRows: readonly ActiveHookRow[];
-  readonly solid: SolidRuntime;
-  readonly theme: SidebarTheme;
-  readonly root: unknown;
-  readonly rows: Map<string, SidebarRowState>;
-  readonly colors: Map<string, string>;
-  readonly sessionStates: Map<string, HookRunState>;
-  readonly isInteractive: boolean;
-  readonly isDisposed: () => boolean;
-  readonly onShowLogs: (row: ActiveHookRow, theme: SidebarTheme) => void;
-  readonly onRowHover: () => void;
-  readonly onRowToggle?: (row: ActiveHookRow, shouldDisable: boolean) => void;
-  readonly initialDisabled?: ReadonlySet<string>;
-}
-
-export const populateSidebarRows = (options: PopulateRowsOptions): void => {
+export const populateSidebarRows = (options: PopulateSidebarRowsOptions): void => {
   const { viewRows, solid, theme, root, rows, colors, sessionStates } = options;
   if (viewRows.length === 0) {
     solid.insert(root, txt({ solid, content: EMPTY_HOOKS_NAME, foreground: theme.textMuted }));

@@ -5,13 +5,14 @@ import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { HookRunState, type HookRuntimeEntry } from '../../types/hook-types.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { writeDisableEntry, removeDisableEntry } from '../../tui/disable-file-store.js';
-import { buildActiveHooksView, type ActiveHookRow } from '../../tui/hooks-presenter.js';
-import { materializeSidebar, type SidebarMaterializeOptions, type SidebarRenderHandle } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig, type EnvironmentConfig } from '../../utils/environment-config.js';
 import { disableDocumentContent } from '../fixtures/virtual-fs.js';
 import { findHookButton, openDetailFor, toggleHookFor } from '../tui/hook-drivers.js';
 import { collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot, THEME, type FakeNode } from '../tui/primitives.js';
 import { createWorkspaceHarness, type TemporaryWorkspace } from '../tui/workspace.js';
+import type { ActiveHookRow, SidebarMaterializeOptions, SidebarRenderHandle } from '../../types/tui/sidebar-types.js';
+import { materializeSidebar } from '../../tui/hooks-sidebar.js';
+import { buildActiveHooksView } from '../../tui/hooks-presenter.js';
 
 const SESSION_SLOT = 'ses-slot';
 const HOOK_NAME = 'tool-execute-before';
