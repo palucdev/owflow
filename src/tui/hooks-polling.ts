@@ -1,18 +1,10 @@
 import fs from 'node:fs';
-import type { TuiPluginApi } from '@opencode-ai/plugin/tui';
 import { readHookStatusSnapshot } from '../hooks/hooks-persistence.js';
 import type { HookRuntimeEntry } from '../types/hook-types.js';
 import { getActiveDialogHandle } from './hooks-dialogs.js';
-import type { SidebarRenderHandle } from './hooks-sidebar.js';
+import type { StatusPollingOptions } from '../types/tui/tui-types.js';
 
 const DEFAULT_STATUS_POLL_MS = 200;
-
-export interface StatusPollingOptions {
-  readonly api: TuiPluginApi;
-  readonly statusFile: string;
-  readonly handles: SidebarRenderHandle[];
-  readonly statusContainer: { current: Map<string, HookRuntimeEntry> };
-}
 
 const checkStatusFile = (statusFile: string, lastMtime: number | undefined): { statuses?: Map<string, HookRuntimeEntry>; mtime?: number } => {
   try {

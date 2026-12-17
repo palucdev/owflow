@@ -4,8 +4,8 @@ import path from 'node:path';
 import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { getActiveDialogHandle } from '../../tui/hooks-dialogs.js';
-import type { SolidRuntime } from '../../tui/primitives.js';
 import { HookRunState, type HookRunLogRecord } from '../../types/hook-types.js';
+import { openDetailFor, openLogsFrom } from './hook-drivers.js';
 import {
   collectText,
   findClickableByContent,
@@ -13,13 +13,11 @@ import {
   makeFakeApi,
   makeLogRecord,
   makeSolid,
-  openDetailFor,
-  openLogsFrom,
   renderSidebarSlot,
-  writeStatusSnapshot,
   type FakeNode,
 } from './primitives.js';
-import { createWorkspaceHarness } from './workspace.js';
+import { createVirtualFsHarness, logRecordLine, statusSnapshotContent } from '../fixtures/virtual-fs.js';
+import type { SolidRuntime } from '../../types/tui/tui-types.js';
 
 const MOCKED_NOW_MS = 100;
 const PENDING_STARTED_AT_MS = 200;
@@ -28,7 +26,7 @@ const MODAL_STARTED_AT_MS = 1000;
 const MODAL_RUN_DURATION_MS = 250;
 const EXPECTED_LOGS_DIALOG_COUNT = 2;
 
-const workspaceHarness = createWorkspaceHarness('tui-dialogs');
+const workspaceHarness = createVirtualFsHarness('tui-dialogs');
 
 const mockHookFileResolvers = (logFile: string): void => {
   spyOn(hookLogs, 'resolveHooksStatusFile').mockReturnValue(workspaceHarness.workspace().statusFile);
@@ -36,7 +34,7 @@ const mockHookFileResolvers = (logFile: string): void => {
 };
 
 const writeHookLogFile = (logFile: string, record: HookRunLogRecord): void => {
-  fs.writeFileSync(logFile, `${JSON.stringify(record)}\n`, 'utf8');
+  fs.writeFileSync(logFile, logRecordLine(record), 'utf8');
 };
 
 const registerSidebarWithFake = async (runtime: SolidRuntime): Promise<ReturnType<typeof makeFakeApi>> => {
@@ -59,7 +57,7 @@ const registerInProgressSidebar = async (): Promise<ReturnType<typeof makeFakeAp
       stderr: 'in-progress stderr line 1\n',
     }),
   );
-  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: 'pending', startedAt: PENDING_STARTED_AT_MS });
+  fs.writeFileSync(statusFile, statusSnapshotContent({ event: 'tool.execute.before', status: 'pending', startedAt: PENDING_STARTED_AT_MS }));
   mockHookFileResolvers(logFile);
   return registerSidebarWithFake(makeSolid().runtime);
 };
@@ -67,14 +65,17 @@ const registerInProgressSidebar = async (): Promise<ReturnType<typeof makeFakeAp
 const registerGuardedSidebar = async () => {
   const { temporaryDirectory, statusFile } = workspaceHarness.workspace();
   const now = Date.now();
-  writeStatusSnapshot(statusFile, {
-    event: 'session.idle',
-    status: 'failure',
-    startedAt: now - FAILURE_FLOW_MS,
-    finishedAt: now,
-    durationMs: FAILURE_FLOW_MS,
-    reason: 'build failed',
-  });
+  fs.writeFileSync(
+    statusFile,
+    statusSnapshotContent({
+      event: 'session.idle',
+      status: 'failure',
+      startedAt: now - FAILURE_FLOW_MS,
+      finishedAt: now,
+      durationMs: FAILURE_FLOW_MS,
+      reason: 'build failed',
+    }),
+  );
   mockHookFileResolvers(path.join(temporaryDirectory, 'hook-logs.jsonl'));
   const { runtime, withRenderContext } = makeContextGuardedRuntime(makeSolid().runtime);
   const { slots, dialogCalls } = await registerSidebarWithFake(runtime);
@@ -95,14 +96,17 @@ const registerSuccessRunSidebar = async (): Promise<ReturnType<typeof makeFakeAp
       stdout: 'sample stdout output\nsecond line\n',
     }),
   );
-  writeStatusSnapshot(statusFile, {
-    event: 'tool.execute.before',
-    status: HookRunState.SUCCESS,
-    startedAt: MODAL_STARTED_AT_MS,
-    finishedAt: MODAL_STARTED_AT_MS + MODAL_RUN_DURATION_MS,
-    durationMs: MODAL_RUN_DURATION_MS,
-    exitCode: 0,
-  });
+  fs.writeFileSync(
+    statusFile,
+    statusSnapshotContent({
+      event: 'tool.execute.before',
+      status: HookRunState.SUCCESS,
+      startedAt: MODAL_STARTED_AT_MS,
+      finishedAt: MODAL_STARTED_AT_MS + MODAL_RUN_DURATION_MS,
+      durationMs: MODAL_RUN_DURATION_MS,
+      exitCode: 0,
+    }),
+  );
   spyOn(Date, 'now').mockReturnValue(0);
   mockHookFileResolvers(logFile);
   return registerSidebarWithFake(makeSolid().runtime);
@@ -145,7 +149,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   mock.restore();
-  workspaceHarness.teardown();
 });
 
 test('should open detail popup and navigate to logs when runs exist', async () => {
@@ -157,7 +160,7 @@ test('should open detail popup and navigate to logs when runs exist', async () =
   spyOn(Date, 'now').mockReturnValue(0);
 
   const { slots, dialogCalls } = await registerSidebarWithFake(makeSolid().runtime);
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(dialogCalls).toHaveLength(1);
   expect(logSpy).toHaveBeenCalledWith(temporaryDirectory, 'tool-execute-before');
 
@@ -179,7 +182,7 @@ test('should open identical detail popup and navigate to logs when clicked hook 
   mockHookFileResolvers(path.join(temporaryDirectory, 'empty-logs.jsonl'));
 
   const { slots, dialogCalls, toasts } = await registerSidebarWithFake(makeSolid().runtime);
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(toasts).toHaveLength(0);
   expect(dialogCalls).toHaveLength(1);
 
@@ -198,7 +201,7 @@ test('should open identical detail popup and navigate to logs when clicked hook 
 
 test('should open popup without logs in first popup when hook is In progress', async () => {
   const { slots, dialogCalls, toasts } = await registerInProgressSidebar();
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(toasts).toHaveLength(0);
   expect(dialogCalls).toHaveLength(1);
 
@@ -213,7 +216,7 @@ test('should open popup without logs in first popup when hook is In progress', a
 
 test('should view in-progress logs in second popup inside a scrollbox', async () => {
   const { slots, dialogCalls } = await registerInProgressSidebar();
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   const detail = dialogCalls[0]!.render() as FakeNode;
 
   openLogsFrom(detail);
@@ -231,7 +234,7 @@ test('should open the detail dialog without a render context and render it insid
   const { slots, dialogCalls, withRenderContext } = await registerGuardedSidebar();
 
   const rendered = withRenderContext(() => renderSidebarSlot({ slots }));
-  openDetailFor(rendered, 'session-idle');
+  openDetailFor(rendered, { name: 'session-idle' });
   expect(dialogCalls).toHaveLength(1);
   const detail = withRenderContext(() => dialogCalls[0]!.render() as FakeNode);
   expect(collectText(detail)).toContain(`Status: Error — ${FAILURE_FLOW_MS} ms`);
@@ -243,7 +246,7 @@ test('should open the logs dialog without a render context and render it inside 
   const { slots, dialogCalls, withRenderContext } = await registerGuardedSidebar();
 
   const rendered = withRenderContext(() => renderSidebarSlot({ slots }));
-  openDetailFor(rendered, 'session-idle');
+  openDetailFor(rendered, { name: 'session-idle' });
   const detail = withRenderContext(() => dialogCalls[0]!.render() as FakeNode);
   openLogsFrom(detail);
   expect(dialogCalls).toHaveLength(EXPECTED_LOGS_DIALOG_COUNT);
@@ -253,7 +256,7 @@ test('should open the logs dialog without a render context and render it inside 
 
 test('should open detail popup with latest status, navigate to logs popup, and teardown on close', async () => {
   const { slots, dialogCalls } = await registerSuccessRunSidebar();
-  openDetailFor(renderSidebarSlot({ slots }), 'tool-execute-before');
+  openDetailFor(renderSidebarSlot({ slots }), { name: 'tool-execute-before' });
   expect(dialogCalls).toHaveLength(1);
 
   const detail = dialogCalls[0]!.render() as FakeNode;

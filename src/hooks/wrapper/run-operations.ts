@@ -1,5 +1,6 @@
 import { HookRunState, type EventName, type HookRegistryEntry, type HookRuntimeEntry } from '../../types/hook-types.js';
 import type { CircuitBreakerCheckResult, CircuitBreakerTracker } from '../runtime/circuit-breaker.js';
+import type { HookDisableTracker } from '../runtime/disable-tracker.js';
 import type { SessionAbortController } from '../runtime/failure-policy.js';
 import { executeHookProcess, type HookProcessResult } from '../runtime/process-executor.js';
 import { NON_SESSION_STREAM_CAP_BYTES, type StatusRecorder } from '../runtime/status-recorder.js';
@@ -8,6 +9,7 @@ export interface HookRunDependencies {
   readonly statusRecorder: StatusRecorder;
   readonly abortController: SessionAbortController;
   readonly circuitBreaker: CircuitBreakerTracker;
+  readonly disableTracker: HookDisableTracker;
   readonly activeProcesses: Set<ReturnType<typeof Bun.spawn>>;
   readonly workspace: string;
 }
@@ -60,6 +62,7 @@ const capStream = (streamText: string, sessionID: string | undefined): string =>
 export class HookRunOperations {
   private readonly recorder: StatusRecorder;
   private readonly breaker: CircuitBreakerTracker;
+  private readonly disableTracker: HookDisableTracker;
   private readonly aborter: SessionAbortController;
   private readonly activeProcs: Set<ReturnType<typeof Bun.spawn>>;
   private readonly workspace: string;
@@ -69,10 +72,11 @@ export class HookRunOperations {
   private readonly startedAt: number;
 
   constructor(private readonly request: HookRunRequest) {
-    const { statusRecorder, abortController, circuitBreaker, activeProcesses, workspace } = request.dependencies;
+    const { statusRecorder, abortController, circuitBreaker, disableTracker, activeProcesses, workspace } = request.dependencies;
     this.recorder = statusRecorder;
     this.aborter = abortController;
     this.breaker = circuitBreaker;
+    this.disableTracker = disableTracker;
     this.activeProcs = activeProcesses;
     this.workspace = workspace;
     this.event = request.event;
@@ -112,6 +116,10 @@ export class HookRunOperations {
     });
   }
 
+  checkDisabled(): boolean {
+    return this.disableTracker.isDisabled({ stem: this.request.hookName, sessionID: this.sessionID });
+  }
+
   recordFailure(reason: string, finishedAt: number): void {
     this.recorder.setStatus(
       this.event,
@@ -126,6 +134,26 @@ export class HookRunOperations {
     );
     this.recorder.flushStatus();
     this.appendLog({ status: HookRunState.FAILURE, finishedAt, durationMs: 0, reason });
+  }
+
+  recordDisabled(): void {
+    const finishedAt = Date.now();
+    // L-2: the run log appends once per transition; the snapshot entry rewrites and flushes on every suppressed dispatch.
+    const wasDisabled = this.recorder.getStatus(this.event)?.status === HookRunState.DISABLED;
+    this.recorder.setStatus(
+      this.event,
+      buildStatusEntry({
+        status: HookRunState.DISABLED,
+        startedAt: this.startedAt,
+        finishedAt,
+        durationMs: 0,
+        ...(this.sessionID && { sessionID: this.sessionID }),
+      }),
+    );
+    this.recorder.flushStatus();
+    if (!wasDisabled) {
+      this.appendLog({ status: HookRunState.DISABLED, finishedAt, durationMs: 0 });
+    }
   }
 
   recordPending(): void {

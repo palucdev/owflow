@@ -51,6 +51,9 @@ export { getUserTemporaryDirectory as getUserTmpDir };
 export const resolveHooksStatusFile = (workspace: string, config: EnvironmentConfig = createDefaultEnvironmentConfig()): string =>
   config.statusFilePath ?? path.join(getUserTemporaryDirectory(config), `owflow-hooks-${workspaceKey(workspace)}.json`);
 
+export const resolveHooksDisableFile = (workspace: string, config: EnvironmentConfig = createDefaultEnvironmentConfig()): string =>
+  config.disableFilePath ?? path.join(getUserTemporaryDirectory(config), `owflow-hooks-disabled-${workspaceKey(workspace)}.json`);
+
 const trimHyphens = (text: string): string => {
   let start = 0;
   while (start < text.length && text.charAt(start) === '-') {

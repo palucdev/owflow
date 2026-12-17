@@ -4,7 +4,9 @@ import path from 'node:path';
 import type { TimerHandler } from 'bun';
 import * as hookLogs from '../../hooks/hooks-persistence.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
-import { collectText, findClickableByContent, makeFakeApi, makeSolid, renderSidebarSlot, wait, writeStatusSnapshot } from '../tui/primitives.js';
+import { statusSnapshotContent } from '../fixtures/virtual-fs.js';
+import { findHookButton } from '../tui/hook-drivers.js';
+import { collectText, makeFakeApi, makeSolid, renderSidebarSlot, wait } from '../tui/primitives.js';
 import { createWorkspaceHarness } from '../tui/workspace.js';
 
 const POLL_INTERVAL_MS = 10;
@@ -43,7 +45,7 @@ test('should update status from the status file and stop polling after dispose',
   expect(collectText(rendered)).toContain('Idle');
 
   const pendingStartedAt = Date.now();
-  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: 'pending', startedAt: pendingStartedAt });
+  fs.writeFileSync(statusFile, statusSnapshotContent({ event: 'tool.execute.before', status: 'pending', startedAt: pendingStartedAt }));
   await wait(POLL_SETTLE_MS);
 
   expect(collectText(rendered)).toContain('In progress');
@@ -52,7 +54,7 @@ test('should update status from the status file and stop polling after dispose',
   for (const callback of disposeCallbacks) callback();
   const rendersAfterDispose = getRenders();
 
-  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: 'success', startedAt: pendingStartedAt });
+  fs.writeFileSync(statusFile, statusSnapshotContent({ event: 'tool.execute.before', status: 'success', startedAt: pendingStartedAt }));
   await wait(POLL_SETTLE_MS);
 
   expect(getRenders()).toBe(rendersAfterDispose);
@@ -74,7 +76,10 @@ test('should deregister disposed handles on slot unmount and prevent memory accu
   const rendered2 = renderSidebarSlot({ slots, sessionID: 's2' });
   expect(collectText(rendered2)).toContain('Idle');
 
-  writeStatusSnapshot(statusFile, { event: 'tool.execute.before', status: 'pending', startedAt: PENDING_STARTED_AT, sessionID: 's1' });
+  fs.writeFileSync(
+    statusFile,
+    statusSnapshotContent({ event: 'tool.execute.before', status: 'pending', startedAt: PENDING_STARTED_AT, sessionID: 's1' }),
+  );
   await wait(POLL_SETTLE_MS);
 
   expect(collectText(rendered1)).toContain('Idle');
@@ -92,9 +97,9 @@ test('should dispose all active handles when the api lifecycle onDispose fires',
 
   for (const callback of disposeCallbacks) callback();
 
-  const rowNode = findClickableByContent(rendered, 'tool-execute-before');
-  expect(rowNode).toBeDefined();
-  expect(() => (rowNode?.props.onMouseUp as (() => void) | undefined)?.()).not.toThrow();
-  expect(() => (rowNode?.props.onMouseOver as (() => void) | undefined)?.()).not.toThrow();
-  expect(() => (rowNode?.props.onMouseOut as (() => void) | undefined)?.()).not.toThrow();
+  const showLogsButton = findHookButton({ rendered, name: 'tool-execute-before', labels: ['Show logs'] });
+  expect(showLogsButton).toBeDefined();
+  expect(() => (showLogsButton?.props.onMouseUp as (() => void) | undefined)?.()).not.toThrow();
+  expect(() => (showLogsButton?.props.onMouseOver as (() => void) | undefined)?.()).not.toThrow();
+  expect(() => (showLogsButton?.props.onMouseOut as (() => void) | undefined)?.()).not.toThrow();
 });
