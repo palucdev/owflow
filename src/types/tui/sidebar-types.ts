@@ -1,5 +1,5 @@
-import type { EventName, HookRunState, HookRuntimeEntry } from "../hook-types.js";
-import type { SolidRuntime } from "./tui-types.js";
+import type { EventName, HookRunState, HookRuntimeEntry } from '../hook-types.js';
+import type { SolidRuntime } from './tui-types.js';
 
 export interface SidebarRenderHandle {
   readonly root: unknown;

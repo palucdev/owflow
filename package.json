@@ -23,7 +23,7 @@
   "scripts": {
     "build": "rm -rf dist && bun run type-check && bun run test && bun run copy-markdowns",
     "copy-markdowns": "bun run ./scripts/copy-markdowns.js",
-    "lint": "eslint .",
+    "lint": "eslint . && bun scripts/check-test-fs.js",
     "lint:fix": "eslint . --fix",
     "lint:file": "eslint",
     "local-install": "bun run build && opencode plugin \"$(pwd)\" --global --force",

@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HookSpawnError, buildExecutionArgs as buildExecutionArguments, executeHookProcess } from '../../../hooks/runtime/process-executor.js';
-import { HookEventName, type HookRegistryEntry } from '../../../types/hook-types.js';
-import { removeScratchDirectory } from '../../fixtures/hooks/scratch-cleanup.js';
-import { bashInterpreter } from '../../fixtures/hooks/platform-support.js';
+import { HookSpawnError, buildExecutionArgs as buildExecutionArguments, executeHookProcess } from '../../hooks/runtime/process-executor.js';
+import { HookEventName, type HookRegistryEntry } from '../../types/hook-types.js';
+import { removeScratchDirectory } from '../fixtures/hooks/scratch-cleanup.js';
+import { bashInterpreter } from '../fixtures/hooks/platform-support.js';
 
 const TEST_TIMEOUT_MS = 10_000;
 const EXIT_FAILURE_CODE = 2;

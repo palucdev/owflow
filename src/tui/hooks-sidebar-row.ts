@@ -1,8 +1,25 @@
-import { HookRunState } from "../types/hook-types.js";
-import type { PopulateSidebarRowsOptions, SidebarRowOptions, SidebarRowResult, SidebarRowSeed, SidebarToggleEvent } from "../types/tui/sidebar-types.js";
-import type { ToggleHandlerContext } from "../types/tui/tui-types.js";
-import { colorForStatus, statusLabelFor } from "./hooks-presenter.js";
-import { BUTTONS_INDENT, createElementNode, DISABLE_ACTION, DISABLED_LABEL, EMPTY_HOOKS_NAME, ENABLE_ACTION, HOLLOW_ORB, SHOW_LOGS_LABEL, SOLID_ORB, txt } from "./primitives.js";
+import { HookRunState } from '../types/hook-types.js';
+import type {
+  PopulateSidebarRowsOptions,
+  SidebarRowOptions,
+  SidebarRowResult,
+  SidebarRowSeed,
+  SidebarToggleEvent,
+} from '../types/tui/sidebar-types.js';
+import type { ToggleHandlerContext } from '../types/tui/tui-types.js';
+import { colorForStatus, statusLabelFor } from './hooks-presenter.js';
+import {
+  BUTTONS_INDENT,
+  createElementNode,
+  DISABLE_ACTION,
+  DISABLED_LABEL,
+  EMPTY_HOOKS_NAME,
+  ENABLE_ACTION,
+  HOLLOW_ORB,
+  SHOW_LOGS_LABEL,
+  SOLID_ORB,
+  txt,
+} from './primitives.js';
 
 const buildToggleAction = (options: SidebarRowOptions, context: ToggleHandlerContext) => (event?: SidebarToggleEvent) => {
   // CR6: stopPropagation is kept as defense — OpenTUI mouse events bubble to

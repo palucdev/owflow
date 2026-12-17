@@ -1,28 +1,27 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import os from 'node:os';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import yaml from 'yaml';
 
 import { findStructuralErrors, parseYamlFile } from '../../utils/yaml-structure.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
+
+const workspaceHarness = createVirtualFsHarness('yaml-structure');
+
+beforeEach(() => {
+  workspaceHarness.setup();
+});
+
+afterEach(() => {
+  mock.restore();
+});
+
+const writeYamlFile = (fileName: string, content: string): string => {
+  const filePath = path.join(workspaceHarness.workspace().temporaryDirectory, fileName);
+  workspaceHarness.workspace().write(filePath, content);
+  return filePath;
+};
 
 describe('parseYamlFile', () => {
-  let temporaryDirectory: string;
-
-  const writeYamlFile = (fileName: string, content: string): string => {
-    const filePath = path.join(temporaryDirectory, fileName);
-    fs.writeFileSync(filePath, content, 'utf8');
-    return filePath;
-  };
-
-  beforeEach(() => {
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'owflow-yaml-structure-test-'));
-  });
-
-  afterEach(() => {
-    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
-  });
-
   test('parses a valid YAML file into data', () => {
     const filePath = writeYamlFile('valid.yml', yaml.stringify({ orchestrator: { task_path: 'research/source-task' } }));
     const parsed = parseYamlFile(filePath);
@@ -32,7 +31,7 @@ describe('parseYamlFile', () => {
   });
 
   test('reports the file path when the file is missing', () => {
-    const parsed = parseYamlFile(path.join(temporaryDirectory, 'missing.yml'));
+    const parsed = parseYamlFile(path.join(workspaceHarness.workspace().temporaryDirectory, 'missing.yml'));
 
     expect(parsed.isOk).toBe(false);
     expect(parsed.error).toContain('missing.yml');

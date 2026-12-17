@@ -1,6 +1,6 @@
-import type { TuiPluginApi } from "@opencode-ai/plugin/tui";
-import type { EventName, HookRuntimeEntry } from "../hook-types.js";
-import type { ActiveHookRow, ActiveHooksView, SidebarRenderHandle, SidebarTheme } from "./sidebar-types.js";
+import type { TuiPluginApi } from '@opencode-ai/plugin/tui';
+import type { EventName, HookRuntimeEntry } from '../hook-types.js';
+import type { ActiveHookRow, ActiveHooksView, SidebarRenderHandle, SidebarTheme } from './sidebar-types.js';
 
 export interface SolidRuntime {
   readonly createElement: (tag: string) => unknown;

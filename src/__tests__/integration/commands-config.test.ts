@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import matter from 'gray-matter';
@@ -26,6 +26,23 @@ const INTERNAL_ENGINE_NAMES = [
   'owflow:implementation-verifier',
   'owflow:orchestrator-framework',
 ];
+
+interface RestorableSpy {
+  mockRestore(): void;
+}
+
+const directoryEntry = (name: string, isDirectory: boolean) =>
+  ({ name, isDirectory: () => isDirectory }) as unknown as ReturnType<typeof fs.readdirSync>[number];
+
+const withMocks = (spies: RestorableSpy[], run: () => void) => {
+  try {
+    run();
+  } finally {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+};
 
 describe('command registration on disk', () => {
   test('should not overwrite a maintained content command the user configured', () => {
@@ -97,5 +114,35 @@ describe('skill frontmatter on disk', () => {
     expect(registered.description).toBe(data.description.trimEnd());
     expect(registered.description).not.toMatch(/\s$/);
     expect(data.description).toMatch(/\s$/);
+  });
+});
+
+// Reads the committed dev-spec SKILL.md through the real filesystem: the
+// surviving entry must parse from the real file, not fabricated frontmatter.
+describe('reader entry filtering on disk', () => {
+  test('should skip only the entries with no SKILL.md and read the rest', () => {
+    const skillFile = path.join(PLUGIN_ROOT, 'skills', 'dev-spec', 'SKILL.md');
+    // A file entry is given a resolvable SKILL.md path too, so only the
+    // is-directory guard can skip it — otherwise the existsSync guard below
+    // would hide that branch.
+    const fileEntryPath = path.join(PLUGIN_ROOT, 'skills', 'notes.md', 'SKILL.md');
+    const realReadFileSync = fs.readFileSync;
+    const readdirSpy = spyOn(fs, 'readdirSync').mockImplementation((() => [
+      directoryEntry('assets', true),
+      directoryEntry('notes.md', false),
+      directoryEntry('dev-spec', true),
+    ]) as unknown as typeof fs.readdirSync);
+    const hasSkillFileSpy = spyOn(fs, 'existsSync').mockImplementation((target: fs.PathLike) => target === skillFile || target === fileEntryPath);
+    const readFileSpy = spyOn(fs, 'readFileSync').mockImplementation(((target: fs.PathLike, encoding: BufferEncoding) =>
+      realReadFileSync(target, encoding)) as typeof fs.readFileSync);
+
+    withMocks([readdirSpy, hasSkillFileSpy, readFileSpy], () => {
+      const skills = commandsConfig.readSkillFrontmatter();
+
+      expect(skills).toHaveLength(1);
+      expect(skills[0]!.slug).toBe('dev-spec');
+      expect(skills[0]!.data.name).toBe('owflow:dev-spec');
+      expect(skills[0]!.data['user-invocable']).toBe(true);
+    });
   });
 });

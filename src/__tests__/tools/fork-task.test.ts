@@ -8,7 +8,7 @@ import { createToolContext, outputOf } from '../fixtures/tools/tool-test-harness
 
 type ForkToolArguments = Parameters<typeof fork_task.execute>[0];
 
-const workspaceHarness = createForkWorkspaceHarness();
+const workspaceHarness = createForkWorkspaceHarness('fork-task-tool');
 
 beforeEach(() => {
   workspaceHarness.setup();

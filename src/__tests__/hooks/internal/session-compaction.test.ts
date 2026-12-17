@@ -1,23 +1,27 @@
-import { afterAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { rereadOrchestratorState } from '../../../hooks/internal/session-compaction.js';
-import { removeScratchDirectory } from '../../fixtures/hooks/scratch-cleanup.js';
+import { createVirtualFsHarness } from '../../fixtures/virtual-fs.js';
 
 const EXPECTED_CONTEXT_WITH_EXISTING_ITEM = 2;
-const SCRATCH_ROOT = path.join(process.cwd(), '.test-scratch', 'session-compaction');
+const TASKS_MARKER_CONTENT = 'orchestrator-state marker';
 
-fs.rmSync(SCRATCH_ROOT, { recursive: true, force: true });
-fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
+const workspaceHarness = createVirtualFsHarness('session-compaction');
 
-afterAll(() => {
-  removeScratchDirectory(SCRATCH_ROOT);
+beforeEach(() => {
+  workspaceHarness.setup();
+});
+
+afterEach(() => {
+  mock.restore();
 });
 
 describe('rereadOrchestratorState', () => {
   test('should inject workflow state reminder when .owflow/tasks directory exists', async () => {
-    const root = path.join(SCRATCH_ROOT, 'reminder-injected');
-    fs.mkdirSync(path.join(root, '.owflow', 'tasks'), { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'reminder-injected');
+    // A seeded marker file makes .owflow/tasks an implicitly existing directory.
+    workspace.write(path.join(root, '.owflow', 'tasks', 'marker.yml'), TASKS_MARKER_CONTENT);
 
     const output = { context: [] as string[] };
     await rereadOrchestratorState(root, output);
@@ -29,15 +33,18 @@ describe('rereadOrchestratorState', () => {
   });
 
   test('should not inject workflow state reminder when .owflow/tasks directory does not exist', async () => {
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'no-tasks');
+
     const output = { context: [] as string[] };
-    await rereadOrchestratorState(path.join(SCRATCH_ROOT, 'no-tasks'), output);
+    await rereadOrchestratorState(root, output);
 
     expect(output.context).toHaveLength(0);
   });
 
   test('should append to existing context items without overwriting them', async () => {
-    const root = path.join(SCRATCH_ROOT, 'existing-context');
-    fs.mkdirSync(path.join(root, '.owflow', 'tasks'), { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'existing-context');
+    workspace.write(path.join(root, '.owflow', 'tasks', 'marker.yml'), TASKS_MARKER_CONTENT);
 
     const output = { context: ['existing context item'] };
     await rereadOrchestratorState(root, output);
@@ -48,8 +55,9 @@ describe('rereadOrchestratorState', () => {
   });
 
   test('should leave output.prompt unmodified', async () => {
-    const root = path.join(SCRATCH_ROOT, 'prompt-untouched');
-    fs.mkdirSync(path.join(root, '.owflow', 'tasks'), { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'prompt-untouched');
+    workspace.write(path.join(root, '.owflow', 'tasks', 'marker.yml'), TASKS_MARKER_CONTENT);
 
     const output = { context: [], prompt: 'initial prompt' };
     await rereadOrchestratorState(root, output);
