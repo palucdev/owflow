@@ -1,7 +1,7 @@
 import { HookEventName, isHostEventName, type EventName } from '../../types/hook-types.js';
 import { CRITICAL_SIGNAL_MARKER } from './critical-signal.js';
 
-export { HookFailureTracker, type FailureTrackerEntry } from './hook-failure-tracker.js';
+export { HookFailureTracker, type FailureTrackerEntry, type HookFailureTrackerOptions } from './hook-failure-tracker.js';
 
 export const ABORT_COOLDOWN_MS = 2000;
 export const MAX_HOOK_FAILURES = 3;

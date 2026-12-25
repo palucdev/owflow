@@ -250,12 +250,16 @@ describe('failure-policy (attempt-aware reason normalization)', () => {
 
 describe('failure-policy (configured retry budget)', () => {
   test('maxAttempts 1 shapes every attempt-aware failure as critical', () => {
-    expect(buildBudgetedFailure({ attempt: 1, maxAttempts: 1 }).message).toBe('Blocked: CRITICAL: Lint failed 1 time. Halting conversation. Hint: Fix errors');
+    expect(buildBudgetedFailure({ attempt: 1, maxAttempts: 1 }).message).toBe(
+      'Blocked: CRITICAL: Lint failed 1 time. Halting conversation. Hint: Fix errors',
+    );
   });
 
   test('maxAttempts 4 keeps attempt 3 soft and fails hard on attempt 4', () => {
     expect(buildBudgetedFailure({ attempt: 3, maxAttempts: 4 }).message).toBe('Blocked: Lint failed (attempt 3/4). Hint: Fix errors');
-    expect(buildBudgetedFailure({ attempt: 4, maxAttempts: 4 }).message).toBe('Blocked: CRITICAL: Lint failed 4 times. Halting conversation. Hint: Fix errors');
+    expect(buildBudgetedFailure({ attempt: 4, maxAttempts: 4 }).message).toBe(
+      'Blocked: CRITICAL: Lint failed 4 times. Halting conversation. Hint: Fix errors',
+    );
   });
 
   test('isCritical with a custom budget reports the configured budget, not the default', () => {
