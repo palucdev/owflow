@@ -28,6 +28,13 @@ export interface VirtualStores {
 
 export const createVirtualStores = (): VirtualStores => ({ files: new Map(), descriptors: new Map() });
 
+// fs.constants.O_NOFOLLOW is undefined on Windows (the production writers guard
+// symlinks via lstat instead); the POSIX value keeps the mock's ELOOP branch
+// exercisable on every platform. Only the mock ever interprets this bit — real
+// filesystem opens never see it.
+const POSIX_O_NOFOLLOW = 131_072;
+export const VIRTUAL_O_NOFOLLOW: number = fs.constants.O_NOFOLLOW ?? POSIX_O_NOFOLLOW;
+
 const VIRTUAL_MTIME_EPOCH_MS = 1_700_000_000_000;
 const VIRTUAL_FD_SEED = 100;
 const MKDTEMP_SUFFIX_LENGTH = 6;
@@ -163,7 +170,7 @@ export const openImpl = (files: VirtualFiles, descriptors: VirtualDescriptors): 
   ((target: fs.PathLike, flags: number): number => {
     const key = String(target);
     const entry = files.get(key);
-    if (entry?.kind === 'symlink' && (flags & (fs.constants.O_NOFOLLOW ?? 0)) !== 0) {
+    if (entry?.kind === 'symlink' && (flags & VIRTUAL_O_NOFOLLOW) !== 0) {
       throw loopError(key);
     }
     if (entry === undefined) {

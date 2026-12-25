@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readHookStatusSnapshot } from '../hooks/hooks-log-reader.js';
 import { HookRunState } from '../types/hook-types.js';
-import { createVirtualFsHarness, statusSnapshotContent } from './fixtures/virtual-fs.js';
+import { createVirtualFsHarness, statusSnapshotContent, VIRTUAL_O_NOFOLLOW } from './fixtures/virtual-fs.js';
 
 // Pins the mechanics of the static in-memory fs mock itself: every non-
 // integration suite relies on these behaviors, so they are asserted here once
@@ -70,7 +70,7 @@ describe('virtual-fs (fd-form atomic write)', () => {
     const workspace = harness.workspace();
     const finalFile = path.join(workspace.temporaryDirectory, 'atomic.json');
     const temporaryFile = `${finalFile}.${process.pid}.nonce.tmp`;
-    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW ?? 0);
+    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | VIRTUAL_O_NOFOLLOW;
 
     const descriptor = fs.openSync(temporaryFile, flags, STATUS_FILE_PERMISSIONS);
     fs.writeFileSync(descriptor, '{"snapshot":true}', { encoding: 'utf8' });
@@ -171,7 +171,7 @@ describe('virtual-fs (O_NOFOLLOW symlink open)', () => {
     workspace.write(target, 'x');
     workspace.symlink(target, link);
 
-    const loopError = errorOf(() => fs.openSync(link, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)));
+    const loopError = errorOf(() => fs.openSync(link, fs.constants.O_RDONLY | VIRTUAL_O_NOFOLLOW));
     expect(loopError.code).toBe('ELOOP');
     expect(loopError.path).toBe(link);
   });

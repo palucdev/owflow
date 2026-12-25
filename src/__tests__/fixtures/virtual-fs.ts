@@ -23,6 +23,8 @@ import {
   type VirtualStores,
 } from './virtual-fs-impls.js';
 
+export { VIRTUAL_O_NOFOLLOW } from './virtual-fs-impls.js';
+
 // Pure content builders carrying the bridge-files contract forward: every suite
 // seeds the exact version-1 schemas the server tracker and the TUI store read.
 export interface StatusSnapshotEntry {
@@ -57,7 +59,11 @@ export interface VirtualWorkspace {
   readonly symlink: (target: string, linkPath: string) => void;
 }
 
-const VIRTUAL_ROOT = '/virtual';
+// The root must be device-qualified on win32 (C:\virtual or a UNC root):
+// path.resolve in production code (forkTask) prepends the current drive to
+// device-less rooted paths, which would then miss the exact-string keys of the
+// virtual Map. POSIX keeps the /virtual root byte-identical.
+const VIRTUAL_ROOT = path.join(path.parse(process.cwd()).root, 'virtual');
 
 const buildWorkspace = (suiteName: string): VirtualWorkspace => {
   const root = path.join(VIRTUAL_ROOT, suiteName);
