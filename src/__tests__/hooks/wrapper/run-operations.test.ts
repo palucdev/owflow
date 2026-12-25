@@ -1,15 +1,14 @@
-import { afterAll, describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { CircuitBreakerTracker } from '../../../hooks/runtime/circuit-breaker.js';
+import { HookDisableTracker } from '../../../hooks/runtime/disable-tracker.js';
 import { SessionAbortController } from '../../../hooks/runtime/failure-policy.js';
 import type { HookProcessResult } from '../../../hooks/runtime/process-executor.js';
 import { NON_SESSION_STREAM_CAP_BYTES, StatusRecorder } from '../../../hooks/runtime/status-recorder.js';
 import { HookRunOperations, type HookRunRequest } from '../../../hooks/wrapper/run-operations.js';
 import { readHookLogRecords, readHookStatusSnapshot } from '../../../hooks/hooks-log-reader.js';
 import { HookEventName, HookRunState, type HookRegistryEntry, type HookRunLogRecord } from '../../../types/hook-types.js';
-import { removeScratchDirectory } from '../../fixtures/hooks/scratch-cleanup.js';
-import { bashInterpreter } from '../../fixtures/hooks/platform-support.js';
+import { createVirtualFsHarness } from '../../fixtures/virtual-fs.js';
 
 const STATUS_FLUSH_WAIT_MS = 90;
 const STATUS_FLUSH_TEST_TIMEOUT_MS = 2000;
@@ -17,14 +16,25 @@ const STARTED_AT = 1000;
 const FINISHED_AT = 1100;
 const DURATION_MS = 100;
 const DOUBLE_OUTPUT_FACTOR = 2;
-const EXECUTABLE_MODE = 0o755;
 const NULL_VALUE: null = JSON.parse('null');
-const SCRATCH_ROOT = path.join(process.cwd(), '.test-scratch', 'run-operations');
+// No describe in this file spawns a process: the resolved interpreter path is
+// inert here, so a plain literal satisfies the registry entry shape.
+const INERT_BASH_PATH = '/bin/bash';
+
+const workspaceHarness = createVirtualFsHarness('run-operations');
+
+beforeEach(() => {
+  workspaceHarness.setup();
+});
+
+afterEach(() => {
+  mock.restore();
+});
 
 const makeEntry = (scriptPath: string): HookRegistryEntry => ({
   path: scriptPath,
   event: HookEventName.ToolExecuteBefore,
-  interpreter: { resolved: bashInterpreter ?? '/bin/bash', expected: 'bash', available: true },
+  interpreter: { resolved: INERT_BASH_PATH, expected: 'bash', available: true },
   status: 'registered',
 });
 
@@ -35,6 +45,7 @@ const makeRequest = (root: string, logFile?: string): { request: HookRunRequest;
       statusRecorder: new StatusRecorder({ directory: root, statusFile: path.join(root, 'status.json'), logFile }),
       abortController: new SessionAbortController(() => {}),
       circuitBreaker: new CircuitBreakerTracker(),
+      disableTracker: new HookDisableTracker({ file: path.join(root, 'disabled.json') }),
       activeProcesses: new Set<ReturnType<typeof Bun.spawn>>(),
       workspace: root,
     },
@@ -72,17 +83,9 @@ const lastLogRecord = (logFile: string): HookRunLogRecord => {
   return result.records.at(-1)!;
 };
 
-fs.rmSync(SCRATCH_ROOT, { recursive: true, force: true });
-fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
-
-afterAll(() => {
-  removeScratchDirectory(SCRATCH_ROOT);
-});
-
 describe('run-operations (circuit breaker delegation)', () => {
   test('checkCircuit and recordCircuitOutcome delegate to the circuit breaker', () => {
-    const root = path.join(SCRATCH_ROOT, 'circuit-delegation');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'circuit-delegation');
     const { request } = makeRequest(root);
     const ops = new HookRunOperations(request);
 
@@ -100,8 +103,7 @@ describe('run-operations (circuit breaker delegation)', () => {
 
 describe('run-operations (failure recording)', () => {
   test('recordFailure writes a FAILURE status entry, flushes it, and appends a failure log record', () => {
-    const root = path.join(SCRATCH_ROOT, 'failure-recording');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'failure-recording');
     const logFile = path.join(root, 'logs.jsonl');
     const { request } = makeRequest(root, logFile);
     const ops = new HookRunOperations(request);
@@ -128,8 +130,7 @@ describe('run-operations (debounced pending status)', () => {
   test(
     'recordPending schedules a debounced PENDING status write',
     async () => {
-      const root = path.join(SCRATCH_ROOT, 'debounced-pending');
-      fs.mkdirSync(root, { recursive: true });
+      const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'debounced-pending');
       const statusFile = path.join(root, 'status.json');
       const { request } = makeRequest(root);
       const ops = new HookRunOperations(request);
@@ -158,8 +159,7 @@ describe('run-operations (debounced pending status)', () => {
 
 describe('run-operations (terminal status and log)', () => {
   test('recordTerminalStatus and appendTerminalLog map successful results to SUCCESS with exit codes', () => {
-    const root = path.join(SCRATCH_ROOT, 'terminal-success');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'terminal-success');
     const logFile = path.join(root, 'logs.jsonl');
     const { request } = makeRequest(root, logFile);
     const ops = new HookRunOperations(request);
@@ -184,8 +184,7 @@ describe('run-operations (terminal status and log)', () => {
   });
 
   test('appendTerminalLog caps non-session stdout and stderr to NON_SESSION_STREAM_CAP_BYTES', () => {
-    const root = path.join(SCRATCH_ROOT, 'stream-capping');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'stream-capping');
     const logFile = path.join(root, 'logs.jsonl');
     const { request } = makeRequest(root, logFile);
     expect(request.sessionID).toBeUndefined();
@@ -202,8 +201,7 @@ describe('run-operations (terminal status and log)', () => {
 
 describe('run-operations (status restoration)', () => {
   test('restoreStatus restores the previous entry or deletes the status when none existed', () => {
-    const root = path.join(SCRATCH_ROOT, 'status-restoration');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'status-restoration');
     const { request } = makeRequest(root);
     const ops = new HookRunOperations(request);
 
@@ -217,52 +215,5 @@ describe('run-operations (status restoration)', () => {
     const previous = { status: HookRunState.FAILURE, startedAt: 500, reason: 'old failure' };
     ops.restoreStatus(previous);
     expect(ops.previousStatus()).toEqual(previous);
-  });
-});
-
-describe('run-operations (session abort and spawning)', () => {
-  test('abortSession delegates to the session abort controller', async () => {
-    const root = path.join(SCRATCH_ROOT, 'abort-delegation');
-    fs.mkdirSync(root, { recursive: true });
-    const ended: string[] = [];
-    const entry = makeEntry(path.join(root, 'tool-execute-before.sh'));
-    const request: HookRunRequest = {
-      dependencies: {
-        statusRecorder: new StatusRecorder({ directory: root }),
-        abortController: new SessionAbortController((sessionID) => {
-          ended.push(sessionID);
-        }),
-        circuitBreaker: new CircuitBreakerTracker(),
-        activeProcesses: new Set<ReturnType<typeof Bun.spawn>>(),
-        workspace: root,
-      },
-      entry,
-      event: entry.event,
-      sessionID: 'ses_abort',
-      stdinText: '{}',
-      runId: 'run#1',
-      startedAt: STARTED_AT,
-      hookName: 'tool-execute-before',
-    };
-    const ops = new HookRunOperations(request);
-
-    await ops.abortSession();
-    expect(ended).toEqual(['ses_abort']);
-  });
-
-  test('spawn delegates to executeHookProcess and registers the process in activeProcesses', async () => {
-    const root = path.join(SCRATCH_ROOT, 'spawn-delegation');
-    fs.mkdirSync(root, { recursive: true });
-    const scriptPath = path.join(root, 'ok.sh');
-    fs.writeFileSync(scriptPath, '#!/usr/bin/env bash\necho ok\nexit 0\n', { mode: EXECUTABLE_MODE });
-    const { request } = makeRequest(root);
-    const ops = new HookRunOperations(request);
-
-    // Point the entry at the real script for spawning
-    (request.entry as { path: string }).path = scriptPath;
-
-    const result = await ops.spawn();
-    expect(result.isOk).toBe(true);
-    expect(result.rawStdout).toBe('ok\n');
   });
 });

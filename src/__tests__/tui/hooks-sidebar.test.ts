@@ -1,22 +1,22 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
-import fs from 'node:fs';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import path from 'node:path';
 import { HookRunState } from '../../types/hook-types.js';
 import { registerActiveHooksSidebar } from '../../tui.js';
 import { buildActiveHooksView } from '../../tui/hooks-presenter.js';
 import { materializeSidebar } from '../../tui/hooks-sidebar.js';
 import { createTestEnvironmentConfig } from '../../utils/environment-config.js';
-import { THEME, collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot, type FakeNode } from './primitives.js';
-import { createWorkspaceHarness } from './workspace.js';
+import { findHookButton } from './hook-drivers.js';
+import { THEME, collectText, findClickableByContent, makeFakeApi, makeSolid, noop, renderSidebarSlot } from './primitives.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
 
 const SIDEBAR_SLOT_ORDER = 50;
 const PENDING_STARTED_AT = 100;
 
-const workspaceHarness = createWorkspaceHarness('tui-sidebar');
+const workspaceHarness = createVirtualFsHarness('tui-sidebar');
 
 const writeToolExecuteBeforeHook = (): void => {
-  const { hooksDirectory } = workspaceHarness.workspace();
-  fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
+  const workspace = workspaceHarness.workspace();
+  workspace.write(path.join(workspace.hooksDirectory, 'tool-execute-before.sh'), '');
 };
 
 beforeEach(() => {
@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  workspaceHarness.teardown();
+  mock.restore();
 });
 
 test('should register the sidebar slot and render active hooks or (none) when empty', async () => {
@@ -62,6 +62,8 @@ test('should disable polling and interactions when the config marks hooks disabl
   const rendered = renderSidebarSlot({ slots });
   const hookRow = findClickableByContent(rendered, 'tool-execute-before');
   expect(hookRow).toBeUndefined();
+  expect(findHookButton({ rendered, name: 'tool-execute-before', labels: ['Show logs'] })).toBeUndefined();
+  expect(findHookButton({ rendered, name: 'tool-execute-before', labels: ['Disable', 'Enable'] })).toBeUndefined();
 });
 
 test('should explicitly dispose the handle and clean up via solid onCleanup', () => {
@@ -74,7 +76,7 @@ test('should explicitly dispose the handle and clean up via solid onCleanup', ()
     view,
     theme: THEME,
     solid: runtime,
-    onRowClick: noop,
+    onShowLogs: noop,
     onRowHover: noop,
     isInteractive: true,
   });
@@ -100,7 +102,7 @@ test('should ignore mouse interactions on a directly disposed sidebar handle', (
     view,
     theme: THEME,
     solid: runtime,
-    onRowClick: () => {
+    onShowLogs: () => {
       isClicked = true;
     },
     onRowHover: () => {
@@ -109,18 +111,18 @@ test('should ignore mouse interactions on a directly disposed sidebar handle', (
     isInteractive: true,
   });
 
-  const rowNode = findClickableByContent(handle.root as FakeNode, 'tool-execute-before');
-  expect(rowNode).toBeDefined();
+  const showLogsButton = findHookButton({ rendered: handle.root, name: 'tool-execute-before', labels: ['Show logs'] });
+  expect(showLogsButton).toBeDefined();
 
   handle.dispose();
   expect(handle.disposed()).toBe(true);
 
-  (rowNode?.props.onMouseUp as (() => void) | undefined)?.();
+  (showLogsButton?.props.onMouseUp as (() => void) | undefined)?.();
   expect(isClicked).toBe(false);
 
-  (rowNode?.props.onMouseOver as (() => void) | undefined)?.();
+  (showLogsButton?.props.onMouseOver as (() => void) | undefined)?.();
   expect(isHovered).toBe(false);
 
-  (rowNode?.props.onMouseOut as (() => void) | undefined)?.();
+  (showLogsButton?.props.onMouseOut as (() => void) | undefined)?.();
   expect(isHovered).toBe(false);
 });

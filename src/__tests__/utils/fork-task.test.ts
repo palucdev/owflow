@@ -12,7 +12,7 @@ import {
   readForkState,
 } from './fork-task-fixtures.js';
 
-const workspaceHarness = createForkWorkspaceHarness();
+const workspaceHarness = createForkWorkspaceHarness('fork-task');
 
 const COPIED_ENTRIES: readonly string[] = [
   'planning/research-brief.md',

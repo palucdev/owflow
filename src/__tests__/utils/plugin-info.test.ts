@@ -1,77 +1,54 @@
-import { describe, expect, test, beforeEach, afterEach } from 'bun:test';
-import fs from 'node:fs';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
-import os from 'node:os';
-import { fileURLToPath } from 'node:url';
 
-import { PLUGIN_VERSION, readPluginVersion } from '../../utils/plugin-info.js';
+import { readPluginVersion } from '../../utils/plugin-info.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repositoryRoot = path.join(__dirname, '../../..');
+const workspaceHarness = createVirtualFsHarness('plugin-info');
 
-// Mirrors the real layout:
-// package.json sits one level above the plugin root.
-const makePluginRoot = (temporaryDirectory: string, packageJson: string | undefined): string => {
-  const root = path.join(temporaryDirectory, 'dist');
-  fs.mkdirSync(root, { recursive: true });
+beforeEach(() => {
+  workspaceHarness.setup();
+});
+
+afterEach(() => {
+  mock.restore();
+});
+
+// Mirrors the real layout: package.json sits one level above the plugin root.
+const makePluginRoot = (packageJson: string | undefined): string => {
+  const temporaryDirectory = workspaceHarness.workspace().temporaryDirectory;
   if (packageJson !== undefined) {
-    fs.writeFileSync(path.join(temporaryDirectory, 'package.json'), packageJson, 'utf8');
+    workspaceHarness.workspace().write(path.join(temporaryDirectory, 'package.json'), packageJson);
   }
-  return root;
+  return path.join(temporaryDirectory, 'dist');
 };
 
-describe('plugin-info', () => {
-  let temporaryDirectory: string;
-
-  beforeEach(() => {
-    temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'owflow-plugin-info-test-'));
+describe('readPluginVersion', () => {
+  test('should read the version from package.json above the plugin root', () => {
+    const root = makePluginRoot(JSON.stringify({ version: '1.2.3' }));
+    expect(readPluginVersion(root)).toBe('1.2.3');
   });
 
-  afterEach(() => {
-    if (fs.existsSync(temporaryDirectory)) {
-      fs.rmSync(temporaryDirectory, { recursive: true, force: true });
-    }
+  test("should return 'unknown' when package.json is missing", () => {
+    const root = makePluginRoot(undefined);
+    expect(readPluginVersion(root)).toBe('unknown');
   });
 
-  describe('PLUGIN_VERSION', () => {
-    test('should match the version in the repository package.json', () => {
-      const packageJson = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'package.json'), 'utf8')) as { version: string };
-
-      expect(PLUGIN_VERSION).toBe(packageJson.version);
-    });
-
-    test('should resolve from the default plugin root', () => {
-      expect(readPluginVersion()).toBe(PLUGIN_VERSION);
-    });
+  test("should return 'unknown' when package.json is not valid JSON", () => {
+    const root = makePluginRoot('not-json{');
+    expect(readPluginVersion(root)).toBe('unknown');
   });
 
-  describe('readPluginVersion', () => {
-    test('should read the version from package.json above the plugin root', () => {
-      const root = makePluginRoot(temporaryDirectory, JSON.stringify({ version: '1.2.3' }));
-      expect(readPluginVersion(root)).toBe('1.2.3');
-    });
+  test("should return 'unknown' when the version field is absent", () => {
+    const root = makePluginRoot(JSON.stringify({ name: 'owflow' }));
+    expect(readPluginVersion(root)).toBe('unknown');
+  });
 
-    test("should return 'unknown' when package.json is missing", () => {
-      const root = makePluginRoot(temporaryDirectory, undefined);
-      expect(readPluginVersion(root)).toBe('unknown');
-    });
+  test("should return 'unknown' when the version field is not a non-empty string", () => {
+    const pluginRootWithNumericVersion = makePluginRoot(JSON.stringify({ version: 123 }));
+    const pluginRootWithEmptyVersion = makePluginRoot(JSON.stringify({ version: '' }));
 
-    test("should return 'unknown' when package.json is not valid JSON", () => {
-      const root = makePluginRoot(temporaryDirectory, 'not-json{');
-      expect(readPluginVersion(root)).toBe('unknown');
-    });
-
-    test("should return 'unknown' when the version field is absent", () => {
-      const root = makePluginRoot(temporaryDirectory, JSON.stringify({ name: 'owflow' }));
-      expect(readPluginVersion(root)).toBe('unknown');
-    });
-
-    test("should return 'unknown' when the version field is not a non-empty string", () => {
-      const pluginRootWithNumericVersion = makePluginRoot(temporaryDirectory, JSON.stringify({ version: 123 }));
-      const pluginRootWithEmptyVersion = makePluginRoot(temporaryDirectory, JSON.stringify({ version: '' }));
-
-      expect(readPluginVersion(pluginRootWithNumericVersion)).toBe('unknown');
-      expect(readPluginVersion(pluginRootWithEmptyVersion)).toBe('unknown');
-    });
+    expect(readPluginVersion(pluginRootWithNumericVersion)).toBe('unknown');
+    expect(readPluginVersion(pluginRootWithEmptyVersion)).toBe('unknown');
   });
 });

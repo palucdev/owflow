@@ -1,31 +1,13 @@
-import type { TuiPluginApi } from '@opencode-ai/plugin/tui';
+import type { ElementCreationOptions, SolidRuntime, TextCreationOptions } from '../types/tui/tui-types.js';
 
-export interface SolidRuntime {
-  readonly createElement: (tag: string) => unknown;
-  readonly insert: (parent: unknown, child: unknown) => unknown;
-  readonly setProp: (node: unknown, ...nameAndValue: [string, unknown]) => unknown;
-  readonly onCleanup?: (cleanupFunction: () => void) => void;
-}
-
-export interface SidebarTheme {
-  readonly text: unknown;
-  readonly textMuted: unknown;
-  readonly primary: unknown;
-  readonly selectedListItemText: unknown;
-  readonly backgroundElement: unknown;
-  readonly warning: unknown;
-  readonly success: unknown;
-  readonly error: unknown;
-}
-
-export type SolidElement = ReturnType<TuiPluginApi['ui']['Dialog']>;
-
-export interface ElementCreationOptions {
-  readonly solid: SolidRuntime;
-  readonly tag: string;
-  readonly properties?: Record<string, unknown>;
-  readonly children?: readonly unknown[];
-}
+export const EMPTY_HOOKS_NAME = '(none)';
+export const SHOW_LOGS_LABEL = 'Show logs';
+export const DISABLE_ACTION = 'Disable';
+export const ENABLE_ACTION = 'Enable';
+export const SOLID_ORB = '•';
+export const HOLLOW_ORB = '○';
+export const DISABLED_LABEL = 'Disabled';
+export const BUTTONS_INDENT = '  ';
 
 export const createElementNode = (options: ElementCreationOptions): unknown => {
   const { solid, tag, properties = {}, children = [] } = options;
@@ -46,13 +28,6 @@ export const createElementNode = (options: ElementCreationOptions): unknown => {
   }
   return node;
 };
-
-export interface TextCreationOptions {
-  readonly solid: SolidRuntime;
-  readonly content: string;
-  readonly foreground?: unknown;
-  readonly extra?: Record<string, unknown>;
-}
 
 export const createTextNode = (options: TextCreationOptions): unknown => {
   const { solid, content, foreground, extra = {} } = options;

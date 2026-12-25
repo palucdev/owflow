@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { scanHooks } from '../../hooks/hooks-registry.js';
@@ -11,23 +11,25 @@ import {
   HookEventName,
   HostEventName,
 } from '../../types/hook-types.js';
-import { removeScratchDirectory } from '../fixtures/hooks/scratch-cleanup.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
 
 const EXPECTED_DISPATCHABLE_EVENTS = 16;
 const EXPECTED_HOST_EVENTS = 32;
 const EXPECTED_HOOK_EVENTS = 48;
 const EXPECTED_INVALID_ENTRY_COUNT = 7;
 const NULL_VALUE: null = JSON.parse('null');
-const SCRATCH_ROOT = path.join(process.cwd(), '.test-scratch', 'hooks-registry');
+
+const workspaceHarness = createVirtualFsHarness('hooks-registry');
+
+beforeEach(() => {
+  workspaceHarness.setup();
+});
+
+afterEach(() => {
+  mock.restore();
+});
 
 const resolveBash = (command: string): string | null => (command === 'bash' ? '/bin/bash' : NULL_VALUE);
-
-fs.rmSync(SCRATCH_ROOT, { recursive: true, force: true });
-fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
-
-afterAll(() => {
-  removeScratchDirectory(SCRATCH_ROOT);
-});
 
 test('event tables pin 16 lifecycle events, 32 host events, and 5 excluded names', () => {
   expect(DISPATCHABLE_EVENTS).toHaveLength(EXPECTED_DISPATCHABLE_EVENTS);
@@ -37,8 +39,7 @@ test('event tables pin 16 lifecycle events, 32 host events, and 5 excluded names
 });
 
 test('scanHooks validates directory existence and directory type', () => {
-  const root = path.join(SCRATCH_ROOT, 'anchor-validation');
-  fs.mkdirSync(root, { recursive: true });
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'anchor-validation');
   const missing = path.join(root, 'absent');
   expect(scanHooks(missing)).toEqual({ entries: [], failures: [] });
 
@@ -49,9 +50,8 @@ test('scanHooks validates directory existence and directory type', () => {
 });
 
 test('scanHooks discovers valid hook scripts and resolves interpreters', () => {
-  const root = path.join(SCRATCH_ROOT, 'discovery');
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'discovery');
   const hooksDirectory = path.join(root, '.owflow', 'hooks');
-  fs.mkdirSync(hooksDirectory, { recursive: true });
   fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
   fs.writeFileSync(path.join(hooksDirectory, 'session-idle.ps1'), '');
 
@@ -74,9 +74,8 @@ test('scanHooks discovers valid hook scripts and resolves interpreters', () => {
 });
 
 test('scanHooks correctly maps hyphenated host events like installation.update-available', () => {
-  const root = path.join(SCRATCH_ROOT, 'hyphenated');
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'hyphenated');
   const hooksDirectory = path.join(root, '.owflow', 'hooks');
-  fs.mkdirSync(hooksDirectory, { recursive: true });
   fs.writeFileSync(path.join(hooksDirectory, 'installation-update-available.sh'), '');
 
   const valid = scanHooks(hooksDirectory, { which: resolveBash });
@@ -92,12 +91,13 @@ test('scanHooks correctly maps hyphenated host events like installation.update-a
 });
 
 test('scanHooks flags invalid files, extensions, stems, excluded/unknown events, and duplicates', () => {
-  const root = path.join(SCRATCH_ROOT, 'invalid-entries');
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'invalid-entries');
   const hooksDirectory = path.join(root, '.owflow', 'hooks');
-  fs.mkdirSync(hooksDirectory, { recursive: true });
   fs.writeFileSync(path.join(hooksDirectory, 'session-idle.ps1'), '');
 
-  fs.mkdirSync(path.join(hooksDirectory, 'subdir'));
+  // A seeded child makes subdir a derived directory entry that fails the
+  // regular-file check.
+  fs.writeFileSync(path.join(hooksDirectory, 'subdir', 'nested.sh'), '');
   fs.writeFileSync(path.join(hooksDirectory, 'invalid.txt'), '');
   fs.writeFileSync(path.join(hooksDirectory, 'Bad_Name.sh'), '');
   fs.writeFileSync(path.join(hooksDirectory, 'permission-ask.sh'), '');
@@ -115,9 +115,8 @@ test('scanHooks flags invalid files, extensions, stems, excluded/unknown events,
 });
 
 test('scanHooks silently ignores OS and editor noise (.DS_Store, README.md, thumbs.db, editor swap files)', () => {
-  const root = path.join(SCRATCH_ROOT, 'os-noise');
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'os-noise');
   const hooksDirectory = path.join(root, '.owflow', 'hooks');
-  fs.mkdirSync(hooksDirectory, { recursive: true });
   fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
   fs.writeFileSync(path.join(hooksDirectory, '.DS_Store'), '');
   fs.writeFileSync(path.join(hooksDirectory, 'README.md'), '');

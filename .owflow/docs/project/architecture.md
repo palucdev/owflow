@@ -193,6 +193,85 @@ sequenceDiagram
   Note over Host,State: On session compaction, hook reminds agent to re-read state
 ```
 
+## Hooks Mechanism
+
+Two hook layers sit behind one host registration surface assembled in `src/index.ts`:
+
+1. **Built-in lifecycle hooks** — TypeScript handlers the plugin factory registers directly on host hook points (`config`, `chat.message`, `tool.execute.before`, `experimental.session.compacting`, plus 11 passthrough events and the `event` catch-all). They enforce workflow safety and always run.
+2. **User hooks** — host-project scripts (`.owflow/hooks/*.sh|*.ps1`) validated once at startup, then dispatched as subprocesses by `HooksWrapper`. They fail closed: a non-zero exit (or missing interpreter / timeout) surfaces as `Blocked: <reason>. Hint: ...`, and lifecycle-gate failures end the active session; reactive host events and the catch-all `event` record the failure without aborting (no `session.idle` feedback loops).
+
+`OWFLOW_HOOKS_DISABLED=1` bypasses layer 2 only. The full behavioral contract (naming, fail-closed semantics, loop protection, controls) is the operator reference: @.owflow/docs/project/user-hooks.md. This section maps the mechanism to files; the next section renders the structural connections as a diagram.
+
+One dispatch, end to end:
+
+1. A host hook point fires; `HooksWrapper.runHook` groups the validated snapshot entries by event and resolves the sessionID from the payload (also clearing the per-session abort cooldown on `chat.message`).
+2. `payload-builder.ts` serializes the stdin JSON once per fire: `{ event, session?, context }` with host class instances stripped to identity keys and circular references guarded.
+3. `hook-run-executor.ts` runs each entry through the gate order: disabled → circuit breaker → interpreter availability → spawn.
+4. `process-executor.ts` spawns the script (`bash` or `pwsh`/`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File`, workspace as cwd, `OWFLOW_HOOK_TIMEOUT_MS` timeout, default 120 s) while `stream-reader.ts` captures stdout/stderr (4 MB cap).
+5. Every state transition is recorded: PENDING debounced, terminal status flushed immediately to the snapshot; one run-log JSONL line per `runId:status`.
+6. Exit 0 continues the operation; anything else throws the `Blocked:` error and, for lifecycle gates only, aborts the session via `failure-policy.ts` (2 s per-session abort cooldown).
+
+### Registration & Built-in Layer
+
+| File | Responsibility |
+| --- | --- |
+| `src/index.ts` | Plugin factory; wires built-in + wrapper handlers into the `hooks` object; bounded `agentBySession` attribution map (256 sessions, oldest evicted); dispose fan-out. `createHooksWrapper` is the fail-fast boundary — a bad hooks directory bypasses user hooks while the built-in guard stays active |
+| `src/hooks/internal/before-tool.ts` | Destructive bash guard on `tool.execute.before` (`git stash/clean/reset --hard/checkout . /push --force`, `rm -rf`); whitelists 5 subagents (`task-group-implementer`, `test-suite-runner`, `e2e-test-verifier`, `user-docs-generator`, `docs-operator`); unexpected guard errors fail open |
+| `src/hooks/internal/session-compaction.ts` | Post-compaction injection of the "re-read orchestrator-state.yml" reminder into the rebuilt context |
+| `src/types/hook-types.ts` | Event-name enums (dispatchable + host events), registry/log/snapshot types, `HookDigestMode` |
+| `src/utils/workflow-paths.ts` | `.owflow/hooks/` path anchors shared by all entry points |
+
+### Discovery (startup, once)
+
+| File | Responsibility |
+| --- | --- |
+| `src/hooks/hooks-registry.ts` | `scanHooks`: single-level directory scan; kebab-case stem → dotted event mapping (incl. 32 v1 host events); one format per name; interpreter resolution (`bash`, `pwsh`/`powershell.exe`); FailFast (runtime, throws) vs Report (TUI/tests, collects failures) modes |
+| `src/hooks/hooks-diagnostics.ts` | Startup banner rows (`renderSnapshot`, `interpreterLabel`) — console reporting, not TUI rendering |
+
+### Dispatch Pipeline
+
+| File | Responsibility |
+| --- | --- |
+| `src/hooks/hooks-wrapper.ts` | `HooksWrapper` facade: owns the validated snapshot and shared runtime trackers; event grouping; host-handler factory (11 passthrough events + reactive host-event dispatch + catch-all `event`); crash-log isolation so a failing handler never crashes the host event bus |
+| `src/hooks/wrapper/payload-builder.ts` | Stdin JSON payload; sessionID/event-type extraction from host envelopes; identity-key stripping; circular-reference guard |
+| `src/hooks/wrapper/event-run-serializer.ts` | One in-flight run per event key — duplicate reactive triggers dropped, overlapping runs queued serially |
+| `src/hooks/wrapper/hook-run-executor.ts` | `executeHookRun` gate order and outcome handling; silent catch-all successes restore prior status |
+| `src/hooks/wrapper/run-operations.ts` | `HookRunOperations`: binds recorder/breaker/aborter/trackers per run; all status transitions and run-log appends |
+
+### Process & Failure Posture
+
+| File | Responsibility |
+| --- | --- |
+| `src/hooks/runtime/process-executor.ts` | Subprocess spawn with interpreter flags, timeout race (kill on expiry), active-process set for dispose, failure-reason formatting |
+| `src/hooks/runtime/stream-reader.ts` | Bounded async stream capture (4 MB per stream) |
+| `src/hooks/runtime/failure-policy.ts` | `SessionAbortController` (abort only for lifecycle gates; 2 s per-session cooldown) and all `Blocked: ... Hint:` error builders |
+| `src/hooks/runtime/circuit-breaker.ts` | Loop protection: 4 consecutive failures with ≤500 ms gaps trip a 30 s spawn cooldown per `(event, script, session)` |
+| `src/hooks/runtime/hook-failure-tracker.ts` | Per-`(event, key, session)` failure counter, re-exported via `failure-policy.ts` |
+| `src/hooks/runtime/disable-tracker.ts` | Session/global disable lookup with mtime/size-gated in-memory cache; corrupt or symlinked input fails toward running |
+| `src/hooks/runtime/disable-document.ts` | Version-pinned parse of the disable JSON (any deviation decodes to "nothing disabled") |
+
+### Persistence Bridge (`/tmp/opencode-<uid>/`, workspace-hashed)
+
+| File | Responsibility |
+| --- | --- |
+| `src/hooks/runtime/status-recorder.ts` | Atomic temp-file status snapshots (`owflow-hooks-<hash>.json`): 50 ms trailing debounce on PENDING, immediate flush on terminal states; per-hook JSONL appends with `runId:status` dedup (bounded 1,000 entries) and 16 KB non-session stream cap; latest-symlink maintenance |
+| `src/hooks/hooks-persistence.ts` | Path resolvers (workspace key = sha256-prefix of the real path; env overrides), `appendWithRotation` (4 MB rotation, symlink-rejecting `O_NOFOLLOW` writes, 0600 perms), crash log, disable-file resolver |
+| `src/hooks/hooks-log-reader.ts` | Bounded 256 KB tail-slice reads of the JSONL logs (mtime/size cached, leading partial lines dropped) plus session-scoped readers for the TUI |
+
+### TUI Surface
+
+| File | Responsibility |
+| --- | --- |
+| `src/tui.ts` | Registers the `sidebar_content` slot; seeds per-session initial states from logs; reads the disable document at render (control truth for the Disabled presentation); wires Show logs / Disable-Enable actions |
+| `src/tui/hooks-presenter.ts` | Report-mode scan → sidebar view rows; status labels/colors; run-summary and logs formatters |
+| `src/tui/hooks-polling.ts` | 200 ms stat-gated snapshot polling; prunes disposed handles |
+| `src/tui/hooks-sidebar.ts`, `src/tui/hooks-sidebar-row.ts` | Row materialization: status orbs, labels, Show logs and Disable/Enable link buttons, session-status matching |
+| `src/tui/hooks-dialogs.ts`, `hooks-dialogs-bodies.ts`, `hooks-dialogs-records.ts` | Log detail popup with lazy-loaded scrolling; idle/fallback record shaping |
+| `src/tui/disable-file-store.ts` | Disable-entry read/append/remove against the bridge JSON |
+| `src/tui/primitives.ts` | Solid runtime loader and sidebar theme tokens |
+
+Operator controls: `OWFLOW_HOOKS_DISABLED=1` (bypass user hooks), `OWFLOW_HOOK_TIMEOUT_MS` (spawn timeout), `OWFLOW_HOOKS_STATUS_FILE`, `OWFLOW_HOOK_LOGS_FILE`, `OWFLOW_HOOKS_DISABLE_FILE` (path overrides for tests/debug).
+
 ## Hooks System Architecture
 Structural connections between user hook execution (`src/hooks/`), the filesystem state bridge, and the interactive TUI surface (`src/tui/` and `src/tui.ts`):
 
@@ -263,21 +342,7 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
 +-----------------------------------------------------------------------------------+
 ```
 
-Note:
-
-- `hooks-diagnostics.ts` (`renderSnapshot`, `interpreterLabel`) — console reporting for plugin startup banners (`src/index.ts`), not direct TUI rendering
-- `src/hooks/wrapper/` — run orchestration:
-  - `payload-builder.ts` — builds the stdin payload
-  - `hook-run-executor.ts` + `run-operations.ts` — drive each hook run
-  - `event-run-serializer.ts` — serializes one in-flight run per event
-- `src/hooks/runtime/` — isolated subsystems:
-  - `process-executor.ts` + `stream-reader.ts` — process spawning and stream capture
-  - `status-recorder.ts` — atomic status/log persistence
-  - `circuit-breaker.ts` + `hook-failure-tracker.ts` — failure suppression
-  - `failure-policy.ts` — abort policy enforcement
-- `src/tui/` — sidebar and dialog rendering:
-  - `hooks-sidebar.ts` + `hooks-sidebar-row.ts` — sidebar rows
-  - `hooks-dialogs.ts` + `hooks-dialogs-bodies.ts` / `hooks-dialogs-records.ts` — popups
+Note: per-file responsibilities are mapped in the "Hooks Mechanism" section above. Only the diagram-specific clarification remains here: `hooks-diagnostics.ts` (`renderSnapshot`, `interpreterLabel`) is console reporting for plugin startup banners (`src/index.ts`), not direct TUI rendering.
 
 ## External Integrations
 - **OpenCode host runtime** — plugin config, hooks, tools, skill/agent/command registration

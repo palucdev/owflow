@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { Hooks, PluginInput } from '@opencode-ai/plugin';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
 import * as agentsConfig from '../configuration/agents-config.js';
 import * as commandsConfig from '../configuration/commands-config.js';
@@ -15,6 +12,7 @@ import * as sessionCompaction from '../hooks/internal/session-compaction.js';
 import OwflowPlugin from '../index.js';
 import { fork_task } from '../tools/fork-task.js';
 import { verify_template } from '../tools/verify-template.js';
+import { createVirtualFsHarness } from './fixtures/virtual-fs.js';
 
 type ChatMessageOutput = Parameters<NonNullable<Hooks['chat.message']>>[1];
 
@@ -23,36 +21,24 @@ const environment = Bun.env as Record<string, string | undefined>;
 const mockPluginInput = (directory: string, client?: PluginInput['client']) =>
   ({ directory, client, worktree: directory, serverUrl: new URL('http://localhost') }) as unknown as PluginInput;
 
-interface PluginWorkspace {
-  readonly directory: string;
-}
+// Constant virtual workspace: the plugin factory only ever touches paths
+// under /virtual/index, so real wrapper initialization stays hermetic (the
+// hooks-persistence keys derive from resolved path strings — every fs.* call
+// lands on the in-memory mock).
+const workspaceHarness = createVirtualFsHarness('index');
 
-const activeWorkspace: { current?: PluginWorkspace } = {};
+const workspaceDirectory = (): string => workspaceHarness.workspace().temporaryDirectory;
 
-const createPluginWorkspace = (): PluginWorkspace => ({ directory: fs.mkdtempSync(path.join(os.tmpdir(), 'owflow-index-test-')) });
+beforeEach(() => {
+  workspaceHarness.setup();
+});
 
-const workspaceHarness = {
-  workspace: (): PluginWorkspace => {
-    const workspace = activeWorkspace.current;
-    if (workspace === undefined) throw new Error('Plugin workspace is only available inside a running test');
-    return workspace;
-  },
-  setup: (): void => {
-    activeWorkspace.current = createPluginWorkspace();
-  },
-  teardown: (): void => {
-    const workspace = activeWorkspace.current;
-    if (workspace !== undefined && fs.existsSync(workspace.directory)) {
-      fs.rmSync(workspace.directory, { recursive: true, force: true });
-    }
-  },
-};
-
-beforeEach(() => workspaceHarness.setup());
-afterEach(() => workspaceHarness.teardown());
+afterEach(() => {
+  mock.restore();
+});
 
 test('should export default plugin factory and register tools and hooks', async () => {
-  const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+  const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
   expect(plugin).toBeDefined();
   expect(plugin.tool?.verify_template).toBe(verify_template);
   expect(plugin.tool?.fork_task).toBe(fork_task);
@@ -72,7 +58,7 @@ describe('config hook', () => {
     const consoleLogSpy = spyOn(console, 'log').mockImplementation(() => {});
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
       const inputConfig = {};
 
       await plugin.config!(inputConfig);
@@ -94,11 +80,11 @@ describe('experimental.session.compacting hook', () => {
     const rereadSpy = spyOn(sessionCompaction, 'rereadOrchestratorState').mockImplementation(async () => {});
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
       const output = { context: [] };
       await plugin['experimental.session.compacting']!({ sessionID: 'sess-1' }, output);
 
-      expect(rereadSpy).toHaveBeenCalledWith(workspaceHarness.workspace().directory, output);
+      expect(rereadSpy).toHaveBeenCalledWith(workspaceDirectory(), output);
     } finally {
       rereadSpy.mockRestore();
     }
@@ -107,7 +93,7 @@ describe('experimental.session.compacting hook', () => {
 
 describe('chat.message and tool.execute.before hooks', () => {
   test('should track session agent and guard against destructive commands', async () => {
-    const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+    const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
 
     // Non-whitelisted agent
     await plugin['chat.message']!({ sessionID: 'sess-1', agent: 'codebase-analyzer' }, {} as ChatMessageOutput);
@@ -135,7 +121,7 @@ describe('chat.message and tool.execute.before hooks', () => {
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
       await expect(
         plugin['tool.execute.before']!({ tool: 'bash', sessionID: 's-1', callID: 'c-1' }, { args: { command: 'ls' } }),
       ).resolves.toBeUndefined();
@@ -154,7 +140,7 @@ describe('user hooks: disabled flag', () => {
     const consoleLogSpy = spyOn(console, 'log').mockImplementation(() => {});
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
       expect(plugin.tool).toBeDefined();
       expect(plugin.config).toBeDefined();
       expect(plugin['tool.execute.before']).toBeDefined();
@@ -202,7 +188,7 @@ describe('user hooks: gate failure session abort', () => {
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory, client));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory(), client));
       await expect(
         plugin['tool.execute.before']!({ tool: 'bash', sessionID: 'sess-gate-fail', callID: 'c-1' }, { args: { command: 'ls' } }),
       ).rejects.toThrow('Blocked: gate check failed');
@@ -238,7 +224,7 @@ describe('user hooks: disposal', () => {
     );
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
       await plugin.dispose?.();
       expect(isWrapperDisposed).toBe(true);
     } finally {
@@ -256,10 +242,10 @@ describe('user hooks: crash fallback', () => {
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-      const plugin = await OwflowPlugin(mockPluginInput(workspaceHarness.workspace().directory));
+      const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
 
       expect(crashSpy).toHaveBeenCalledWith({
-        workspace: workspaceHarness.workspace().directory,
+        workspace: workspaceDirectory(),
         source: 'startup_digest_failed',
         error: expect.any(Error),
       });

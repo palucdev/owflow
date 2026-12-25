@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import tuiModule, { registerActiveHooksSidebar } from '../tui.js';
 import { loadSolidRuntime } from '../tui/primitives.js';
 import { makeFakeApi, makeSolid, noop } from './tui/primitives.js';
-import { createWorkspaceHarness } from './tui/workspace.js';
+import { createVirtualFsHarness } from './fixtures/virtual-fs.js';
 
 const SIDEBAR_SLOT_ORDER = 50;
 
-const workspaceHarness = createWorkspaceHarness('tui');
+const workspaceHarness = createVirtualFsHarness('tui');
 
 beforeEach(() => {
   workspaceHarness.setup();
@@ -14,7 +14,6 @@ beforeEach(() => {
 
 afterEach(() => {
   mock.restore();
-  workspaceHarness.teardown();
 });
 
 test('should export default tui plugin module metadata', () => {

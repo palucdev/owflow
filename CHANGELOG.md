@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.8.0] - 2026-12-08
+
+### Changed
+
+- **Active hooks sidebar rows redesigned as two-line rows with link buttons** — each hook renders an unclickable name/status line (status orb, hook name, status label) plus a second line carrying `Show logs` (opens the detail popup the old clickable row opened) and `Disable`/`Enable` (the old checkbox toggle). Buttons are styled as link buttons: no background fill, active-accent text, hover brightens only the label color. The trailing `›` row hint and row-hover highlight are gone with the clickable row.
+- **Docs updated to the button UX** — README (TUI section, long panel paragraph, env table), AGENTS.md visibility bullet, `.owflow/docs/INDEX.md`, and `.owflow/docs/project/user-hooks.md` now describe the two-line button rows and inert-buttons mode under `OWFLOW_HOOKS_DISABLED=1`.
+
+### Added
+
+- **Per-row disable checkbox in the Active hooks TUI panel** — each Active hooks sidebar row now carries a `[x]`/`[ ]` checkbox that temporarily disables that user hook for the current session at runtime, with no restart. Unchecking writes a TUI-owned sibling disable file (`owflow-hooks-disabled-<workspace-hash>.json`, atomic temp+rename, `0o600`); the dispatcher re-reads it through an mtime+size-gated in-memory tracker before every dispatch (one `lstatSync` per dispatch) and suppresses the run with an observable `Disabled` no-op instead of spawning.
+  - Guard ordering: the disable check runs before the circuit breaker and is total — a throwing tracker or corrupt/missing/symlinked disable file fails toward running hooks exactly as before (fail-closed semantics preserved).
+  - Echo: suppressed dispatches record a `HookRunState.DISABLED` status entry (immediate snapshot flush, riding the existing 200 ms TUI poll) and a JSONL log record once per status transition; the detail dialog renders `Status: Disabled`, and DISABLED runs keep appending to the popup records.
+  - Session scoping: disables key by hook stem × session slot, with `global` as a distinct scope — a session row suppresses only that session's dispatches. Re-enabling via the same checkbox removes the entry and dispatches resume.
+  - UX: the checkbox sits between the hook name and status, seeds its glyph from the disable file at slot render, flips optimistically (surviving the next stale poll tick), shows a hollow status orb with the muted `Disabled` label, and its clicks never open the row's log popup (`stopPropagation`). Under `OWFLOW_HOOKS_DISABLED=1` the checkbox renders inert.
+  - New `OWFLOW_HOOKS_DISABLE_FILE` env override (path override for tests and manual debugging, beside `OWFLOW_HOOKS_STATUS_FILE`) plus a `HooksWrapperOptions.disableFile` DI option.
+  - New modules: `src/hooks/runtime/disable-tracker.ts` (server-side tracker), `src/tui/disable-file-store.ts` (atomic writer + slot-render read-back), and the shared schema decode `src/hooks/runtime/disable-document.ts`; 33 feature tests across unit and integration suites, coverage ≥ 0.8 per file.
+- **README feature documentation** — the TUI section, status list, and environment-variable table now document the checkbox, `Disabled`, the disable-file override, and the split-process override caveat; tmpdir default paths corrected to `opencode-<uid>/`.
+
+### Fixed
+
+- **Disabled presentation persists across re-renders** — a slot render seeds the full Disabled presentation from the disable file (hollow orb, muted `Disabled` label, `Enable` button), and a guard keeps stale pre-disable run truth (e.g. a latched `Success`) from clobbering it on poll ticks; re-enable still restores the stashed pre-disable label. Covered by a new persistence regression test.
+- **Dispatcher-side disable diagnosed for running hosts** — the "disable entries ignored by the dispatcher" symptom traced to the host serving a stale cache-installed plugin build (`opencode plugin --global --force` does not refresh an already-configured entry), not to the suppression logic; the disable path itself is test-verified including a new mid-instance disable-arrival regression test (entry written after wrapper construction suppresses the next dispatch).
+
 ## [0.7.2] - 2026-12-04
 
 ### Changed

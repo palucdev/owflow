@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -9,7 +9,7 @@ import {
   readSessionLatestLogs,
 } from '../../hooks/hooks-log-reader.js';
 import { HookEventName, HookRunState, type HookRunLogRecord, type HookStatusSnapshot } from '../../types/hook-types.js';
-import { removeScratchDirectory } from '../fixtures/hooks/scratch-cleanup.js';
+import { createVirtualFsHarness } from '../fixtures/virtual-fs.js';
 
 const SINCE_OFFSET_MS = 1500;
 const FAR_FUTURE_TIMESTAMP_MS = 10_000;
@@ -19,7 +19,17 @@ const PADDING_KILOBYTES = 260;
 const BYTES_PER_KILOBYTE = 1024;
 const CUSTOM_MAX_RECORDS = 1;
 const TAIL_RECORD_COUNT = 2;
-const SCRATCH_ROOT = path.join(process.cwd(), '.test-scratch', 'hooks-log-reader');
+const DIRECTORY_MARKER_CONTENT = 'directory marker';
+
+const workspaceHarness = createVirtualFsHarness('hooks-log-reader');
+
+beforeEach(() => {
+  workspaceHarness.setup();
+});
+
+afterEach(() => {
+  mock.restore();
+});
 
 const makeRecord = (overrides: Partial<HookRunLogRecord> = {}): HookRunLogRecord => ({
   version: 1,
@@ -87,38 +97,31 @@ const buildSessionFixture = (root: string): SessionFixture => {
   };
 };
 
-fs.rmSync(SCRATCH_ROOT, { recursive: true, force: true });
-fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
-
-afterAll(() => {
-  removeScratchDirectory(SCRATCH_ROOT);
-});
-
 describe('hooks-log-reader (status snapshot)', () => {
   test('readHookStatusSnapshot handles missing, invalid, symlinks, directories, and valid files', () => {
-    const root = path.join(SCRATCH_ROOT, 'status-snapshot');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'status-snapshot');
     const statusFile = path.join(root, 'status.json');
 
     // Missing
     expect(readHookStatusSnapshot(statusFile)).toEqual({ kind: 'missing' });
 
-    // Directory
-    fs.mkdirSync(path.join(root, 'status-dir'));
+    // Directory (a seeded child makes the path a derived directory)
+    workspace.write(path.join(root, 'status-dir', 'child.txt'), DIRECTORY_MARKER_CONTENT);
     expect(readHookStatusSnapshot(path.join(root, 'status-dir'))).toEqual({ kind: 'invalid' });
 
     // Corrupt JSON
-    fs.writeFileSync(statusFile, '{bad');
+    workspace.write(statusFile, '{bad');
     expect(readHookStatusSnapshot(statusFile)).toEqual({ kind: 'invalid' });
 
     // Invalid schema: version !== 1
-    fs.writeFileSync(statusFile, JSON.stringify({ version: 2, hooks: {} }));
+    workspace.write(statusFile, JSON.stringify({ version: 2, hooks: {} }));
     expect(readHookStatusSnapshot(statusFile)).toEqual({ kind: 'invalid' });
 
     // Invalid schema: hooks is null or not an object
-    fs.writeFileSync(statusFile, JSON.stringify({ version: 1, hooks: NULL_VALUE }));
+    workspace.write(statusFile, JSON.stringify({ version: 1, hooks: NULL_VALUE }));
     expect(readHookStatusSnapshot(statusFile)).toEqual({ kind: 'invalid' });
-    fs.writeFileSync(statusFile, JSON.stringify({ version: 1, hooks: 'bad' }));
+    workspace.write(statusFile, JSON.stringify({ version: 1, hooks: 'bad' }));
     expect(readHookStatusSnapshot(statusFile)).toEqual({ kind: 'invalid' });
 
     // Valid
@@ -129,19 +132,19 @@ describe('hooks-log-reader (status snapshot)', () => {
       updatedAt: 1000,
       hooks: {},
     };
-    fs.writeFileSync(statusFile, JSON.stringify(validSnapshot));
+    workspace.write(statusFile, JSON.stringify(validSnapshot));
     expect(readHookStatusSnapshot(statusFile)).toEqual({ kind: 'ok', snapshot: validSnapshot });
 
     // Symlink
-    fs.symlinkSync(statusFile, path.join(root, 'sym-status.json'));
+    workspace.symlink(statusFile, path.join(root, 'sym-status.json'));
     expect(readHookStatusSnapshot(path.join(root, 'sym-status.json'))).toEqual({ kind: 'invalid' });
   });
 });
 
 describe('hooks-log-reader (log records)', () => {
   test('readHookLogRecords handles missing, invalid, symlinks, and lines skipping', () => {
-    const root = path.join(SCRATCH_ROOT, 'log-records');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'log-records');
     const logFile = path.join(root, 'logs.jsonl');
 
     // Missing
@@ -149,32 +152,32 @@ describe('hooks-log-reader (log records)', () => {
 
     // Directory
     const directoryPath = path.join(root, 'log-dir');
-    fs.mkdirSync(directoryPath);
+    workspace.write(path.join(directoryPath, 'child.txt'), DIRECTORY_MARKER_CONTENT);
     expect(readHookLogRecords(directoryPath)).toEqual({ kind: 'invalid' });
 
     // Malformed JSON and empty lines
-    fs.writeFileSync(logFile, '{bad\n\n  \n');
+    workspace.write(logFile, '{bad\n\n  \n');
     expect(readHookLogRecords(logFile)).toEqual({ kind: 'ok', records: [], truncated: false });
 
     // Valid records
     const record = makeRecord({ workspace: root });
-    fs.writeFileSync(logFile, `${JSON.stringify(record)}\n`);
+    workspace.write(logFile, `${JSON.stringify(record)}\n`);
     expect(readHookLogRecords(logFile)).toEqual({ kind: 'ok', records: [record], truncated: false });
 
     // Symlink
     const symLog = path.join(root, 'sym-log.jsonl');
-    fs.symlinkSync(logFile, symLog);
+    workspace.symlink(logFile, symLog);
     expect(readHookLogRecords(symLog)).toEqual({ kind: 'invalid' });
   });
 });
 
 describe('hooks-log-reader (session retrieval)', () => {
   test('readSessionLatestLogs returns the latest record per event for a session', () => {
-    const root = path.join(SCRATCH_ROOT, 'latest-per-event');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'latest-per-event');
     const logFile = path.join(root, 'test-logs.jsonl');
     const fixture = buildSessionFixture(root);
-    fs.writeFileSync(logFile, fixture.records.map((record) => JSON.stringify(record)).join('\n') + '\n', 'utf8');
+    workspace.write(logFile, fixture.records.map((record) => JSON.stringify(record)).join('\n') + '\n');
 
     // readSessionLatestLogs returns latest record per event for ses_1
     const ses1Logs = readSessionLatestLogs(logFile, 'ses_1');
@@ -189,11 +192,11 @@ describe('hooks-log-reader (session retrieval)', () => {
   });
 
   test('readSessionHookLogs filters by session, event, and since, and returns all matching records', () => {
-    const root = path.join(SCRATCH_ROOT, 'session-filters');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'session-filters');
     const logFile = path.join(root, 'session-logs.jsonl');
     const fixture = buildSessionFixture(root);
-    fs.writeFileSync(logFile, fixture.records.map((record) => JSON.stringify(record)).join('\n') + '\n', 'utf8');
+    workspace.write(logFile, fixture.records.map((record) => JSON.stringify(record)).join('\n') + '\n');
 
     expect(readSessionHookLogs({ file: logFile, event: HookEventName.ToolExecuteBefore, since: 0, sessionID: 'ses_1' })).toEqual([
       fixture.recordA1,
@@ -211,7 +214,7 @@ describe('hooks-log-reader (session retrieval)', () => {
   });
 
   test('readSessionLatestLogs and readSessionHookLogs handle missing or invalid files', () => {
-    const root = path.join(SCRATCH_ROOT, 'missing-invalid');
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'missing-invalid');
     const logFile = path.join(root, 'missing.jsonl');
 
     expect(readSessionLatestLogs(logFile, 'ses_1')).toEqual(new Map());
@@ -222,18 +225,18 @@ describe('hooks-log-reader (session retrieval)', () => {
 
 describe('hooks-log-reader (caching)', () => {
   test('readHookLogRecords and readHookStatusSnapshot return cached results when mtime and size are unchanged', () => {
-    const root = path.join(SCRATCH_ROOT, 'caching');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'caching');
     const logFile = path.join(root, 'cached-log.jsonl');
     const record = makeRecord({ workspace: root, hook: '/hook.sh' });
-    fs.writeFileSync(logFile, `${JSON.stringify(record)}\n`);
+    workspace.write(logFile, `${JSON.stringify(record)}\n`);
 
     const firstRead = readHookLogRecords(logFile);
     const secondRead = readHookLogRecords(logFile);
     expect(firstRead).toBe(secondRead);
 
     const statusFile = path.join(root, 'cached-status.json');
-    fs.writeFileSync(statusFile, JSON.stringify({ version: 1, pid: 1, workspace: root, updatedAt: 100, hooks: {} }));
+    workspace.write(statusFile, JSON.stringify({ version: 1, pid: 1, workspace: root, updatedAt: 100, hooks: {} }));
     const firstStatus = readHookStatusSnapshot(statusFile);
     const secondStatus = readHookStatusSnapshot(statusFile);
     expect(firstStatus).toBe(secondStatus);
@@ -242,24 +245,24 @@ describe('hooks-log-reader (caching)', () => {
 
 describe('hooks-log-reader (tail slice)', () => {
   test('readHookLogRecords returns empty and small non-truncated files unchanged', () => {
-    const root = path.join(SCRATCH_ROOT, 'small-files');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'small-files');
     const logFile = path.join(root, 'tail-test.jsonl');
 
     // Empty file
-    fs.writeFileSync(logFile, '');
+    workspace.write(logFile, '');
     expect(readHookLogRecords(logFile)).toEqual({ kind: 'ok', records: [], truncated: false });
 
     // File smaller than MAX_LOG_TAIL_READ_BYTES
     const recordA = makeRecord({ workspace: root });
     const recordB = makeRecord({ workspace: root, runId: 'tool.execute.before#2', startedAt: 2000, finishedAt: 2050 });
-    fs.writeFileSync(logFile, `${JSON.stringify(recordA)}\n${JSON.stringify(recordB)}\n`);
+    workspace.write(logFile, `${JSON.stringify(recordA)}\n${JSON.stringify(recordB)}\n`);
     expect(readHookLogRecords(logFile)).toEqual({ kind: 'ok', records: [recordA, recordB], truncated: false });
   });
 
   test('readHookLogRecords bounds reads to the max tail slice and drops a leading partial line', () => {
-    const root = path.join(SCRATCH_ROOT, 'large-tail');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'large-tail');
     const largeLogFile = path.join(root, 'large-tail.jsonl');
     const oldRecord = makeRecord({ workspace: root, runId: 'tool.execute.before#old', startedAt: 500, finishedAt: 550 });
     const oldLine = JSON.stringify(oldRecord) + '\n';
@@ -267,7 +270,7 @@ describe('hooks-log-reader (tail slice)', () => {
     const splitLineFragment = '{"version":1,"event":"truncated-before-slice"';
     const trailingRecord1 = makeRecord({ workspace: root, runId: 'tool.execute.before#tail1', startedAt: 10_000, finishedAt: 10_050 });
     const trailingRecord2 = makeRecord({ workspace: root, runId: 'tool.execute.before#tail2', startedAt: 11_000, finishedAt: 11_050 });
-    fs.writeFileSync(
+    workspace.write(
       largeLogFile,
       padding + splitLineFragment + '\n' + JSON.stringify(trailingRecord1) + '\n' + JSON.stringify(trailingRecord2) + '\n',
     );
@@ -283,12 +286,12 @@ describe('hooks-log-reader (tail slice)', () => {
   });
 
   test('readHookLogRecords trims output to a custom maxRecords count', () => {
-    const root = path.join(SCRATCH_ROOT, 'custom-max');
-    fs.mkdirSync(root, { recursive: true });
+    const workspace = workspaceHarness.workspace();
+    const root = path.join(workspace.temporaryDirectory, 'custom-max');
     const customMaxFile = path.join(root, 'custom-max.jsonl');
     const recordA = makeRecord({ workspace: root });
     const recordB = makeRecord({ workspace: root, runId: 'tool.execute.before#2', startedAt: 2000, finishedAt: 2050 });
-    fs.writeFileSync(customMaxFile, `${JSON.stringify(recordA)}\n${JSON.stringify(recordB)}\n`);
+    workspace.write(customMaxFile, `${JSON.stringify(recordA)}\n${JSON.stringify(recordB)}\n`);
 
     const trimmedResult = readHookLogRecords(customMaxFile, CUSTOM_MAX_RECORDS);
     expect(trimmedResult.kind).toBe('ok');

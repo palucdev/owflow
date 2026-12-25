@@ -1,9 +1,10 @@
+import { mock } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import yaml from 'yaml';
 
 import { forkTask, type ForkTaskInput, type ForkTaskResult } from '../../utils/fork-task.js';
+import { installVirtualFs, type VirtualWorkspace } from '../fixtures/virtual-fs.js';
 
 export const ISO_DATE_LENGTH = 10;
 
@@ -18,13 +19,13 @@ export interface ForkWorkspaceHarness {
   readonly teardown: () => void;
 }
 
-const createForkWorkspace = (): ForkWorkspace => {
-  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'owflow-fork-task-test-'));
-  const taskRoot = path.join(temporaryDirectory, '.owflow', 'tasks');
-  return { temporaryDirectory, taskRoot };
+const createForkWorkspace = (suiteName: string): ForkWorkspace => {
+  const workspace: VirtualWorkspace = installVirtualFs(suiteName);
+  const taskRoot = path.join(workspace.temporaryDirectory, '.owflow', 'tasks');
+  return { temporaryDirectory: workspace.temporaryDirectory, taskRoot };
 };
 
-export const createForkWorkspaceHarness = (): ForkWorkspaceHarness => {
+export const createForkWorkspaceHarness = (suiteName: string): ForkWorkspaceHarness => {
   const active: { current?: ForkWorkspace } = {};
   return {
     workspace: (): ForkWorkspace => {
@@ -35,13 +36,10 @@ export const createForkWorkspaceHarness = (): ForkWorkspaceHarness => {
       return workspace;
     },
     setup: (): void => {
-      active.current = createForkWorkspace();
+      active.current = createForkWorkspace(suiteName);
     },
     teardown: (): void => {
-      const workspace = active.current;
-      if (workspace !== undefined && fs.existsSync(workspace.temporaryDirectory)) {
-        fs.rmSync(workspace.temporaryDirectory, { recursive: true, force: true });
-      }
+      mock.restore();
     },
   };
 };

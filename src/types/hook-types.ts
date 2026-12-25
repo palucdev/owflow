@@ -110,6 +110,7 @@ export enum HookRunState {
   PENDING = 'pending',
   SUCCESS = 'success',
   FAILURE = 'failure',
+  DISABLED = 'disabled',
 }
 
 export interface HookRuntimeEntry {
@@ -179,5 +180,6 @@ export interface HooksWrapper {
 export interface HooksWrapperOptions {
   readonly statusFile?: string;
   readonly logFile?: string;
+  readonly disableFile?: string;
   readonly endSession?: (sessionID: string) => Promise<void> | void;
 }

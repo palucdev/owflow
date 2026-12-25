@@ -1,16 +1,11 @@
 import { formatHookLogsMessage, formatHookRunSummary } from './hooks-presenter.js';
-import { createElementNode, txt, type SidebarTheme, type SolidRuntime } from './primitives.js';
 import type { HookRunLogRecord } from '../types/hook-types.js';
+import type { HeaderOptions, SolidRuntime } from '../types/tui/tui-types.js';
+import type { SidebarTheme } from '../types/tui/sidebar-types.js';
+import { createElementNode, txt } from './primitives.js';
 
 const SHOW_LOGS_LABEL = 'View logs';
 const DEFAULT_TERMINAL_HEIGHT = 24;
-
-interface HeaderOptions {
-  readonly solid: SolidRuntime;
-  readonly titleText: string;
-  readonly theme: SidebarTheme;
-  readonly onClose: () => void;
-}
 
 const buildHeader = (options: HeaderOptions): unknown => {
   const { solid, titleText, theme, onClose } = options;

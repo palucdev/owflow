@@ -5,7 +5,7 @@ import path from 'node:path';
 import { RESEARCH_SLUG_PATTERN } from '../../utils/fork-task.js';
 import { createForkWorkspaceHarness, createSourceTask, forkFromSource, makeSourceTaskState, writeState } from '../utils/fork-task-fixtures.js';
 
-const workspaceHarness = createForkWorkspaceHarness();
+const workspaceHarness = createForkWorkspaceHarness('fork-task-validation');
 
 beforeEach(() => {
   workspaceHarness.setup();

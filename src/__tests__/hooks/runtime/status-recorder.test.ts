@@ -1,13 +1,14 @@
-import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { StatusRecorder } from '../../../hooks/runtime/status-recorder.js';
 import { HookEventName, HookRunState, type HookRunLogRecord } from '../../../types/hook-types.js';
-import { removeScratchDirectory } from '../../fixtures/hooks/scratch-cleanup.js';
+import { createVirtualFsHarness } from '../../fixtures/virtual-fs.js';
 
 const BOUNDED_CAPACITY = 1000;
 const CAPACITY_TEST_TIMEOUT_MS = 30_000;
-const SCRATCH_ROOT = path.join(process.cwd(), '.test-scratch', 'status-recorder');
+
+const workspaceHarness = createVirtualFsHarness('status-recorder');
 
 const makeRecord = (root: string, id: number): HookRunLogRecord => ({
   version: 1,
@@ -27,17 +28,17 @@ type StatusRecorderInternals = { writtenRunRecords: Set<string> };
 
 const getWrittenRunRecords = (recorder: StatusRecorder): Set<string> => (recorder as unknown as StatusRecorderInternals).writtenRunRecords;
 
-fs.rmSync(SCRATCH_ROOT, { recursive: true, force: true });
-fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
+beforeEach(() => {
+  workspaceHarness.setup();
+});
 
-afterAll(() => {
-  removeScratchDirectory(SCRATCH_ROOT);
+afterEach(() => {
+  mock.restore();
 });
 
 describe('status-recorder (run-record deduplication)', () => {
   test('dedupes identical runs by runId and status', () => {
-    const root = path.join(SCRATCH_ROOT, 'dedupe');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'dedupe');
     const logFile = path.join(root, 'dedupe.jsonl');
     const recorder = new StatusRecorder({ directory: root, logFile });
     expect(recorder.getAllStatuses().size).toBe(0);
@@ -58,8 +59,7 @@ describe('status-recorder (bounded run-record capacity)', () => {
   test(
     'evicts oldest entries when capacity exceeds 1,000',
     () => {
-      const root = path.join(SCRATCH_ROOT, 'evict');
-      fs.mkdirSync(root, { recursive: true });
+      const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'evict');
       const logFile = path.join(root, 'evict.jsonl');
       const recorder = new StatusRecorder({ directory: root, logFile });
 
@@ -95,8 +95,7 @@ describe('status-recorder (bounded run-record capacity)', () => {
 
 describe('status-recorder (atomic status flush)', () => {
   test('flushStatusFileAtomic cleans up .tmp file when write or rename throws', () => {
-    const root = path.join(SCRATCH_ROOT, 'atomic-flush');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'atomic-flush');
     const statusFile = path.join(root, 'atomic-status.json');
     const recorder = new StatusRecorder({ directory: root, statusFile });
 
@@ -109,16 +108,18 @@ describe('status-recorder (atomic status flush)', () => {
       const temporaryFiles = fs.readdirSync(root).filter((file) => file.endsWith('.tmp'));
       expect(temporaryFiles).toHaveLength(0);
     } finally {
-      renameSpy.mockRestore();
+      // Dispose inside the fault window: bun spies do not stack, so the
+      // virtual implementations must serve every remaining fs call before
+      // the spy-level restore hands renameSync back to the real fs.
       recorder.dispose();
+      renameSpy.mockRestore();
     }
   });
 });
 
 describe('status-recorder (in-memory snapshot entries)', () => {
   test('getStatus, setStatus, and deleteStatus manage in-memory snapshot entries', () => {
-    const root = path.join(SCRATCH_ROOT, 'snapshot-entries');
-    fs.mkdirSync(root, { recursive: true });
+    const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'snapshot-entries');
     const recorder = new StatusRecorder({ directory: root });
 
     expect(recorder.getStatus(HookEventName.ToolExecuteBefore)).toBeUndefined();
