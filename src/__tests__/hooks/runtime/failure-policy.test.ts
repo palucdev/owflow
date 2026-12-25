@@ -13,6 +13,14 @@ import { HookEventName, HostEventName } from '../../../types/hook-types.js';
 const LONG_LINE_LENGTH = 300;
 const TRUNCATED_PREFIX_LENGTH = 197;
 
+const buildBudgetedFailure = (options: Readonly<{ attempt: number; maxAttempts: number; isCritical?: boolean; reason?: string }>): Error =>
+  buildProcessFailureError({
+    event: HookEventName.ToolExecuteBefore,
+    scriptPath: '/path/hook.sh',
+    reason: 'Lint failed. Hint: Fix errors',
+    ...options,
+  });
+
 describe('failure-policy (session abort gating)', () => {
   test('should only allow session abort for active lifecycle gate events, not reactive host events or catch-all event', () => {
     expect(canAbortSessionForEvent(HookEventName.ToolExecuteBefore)).toBe(true);
@@ -237,6 +245,22 @@ describe('failure-policy (attempt-aware reason normalization)', () => {
     expect(critical.message).toBe(
       'Blocked: CRITICAL: exit 1 failed 3 times. Halting conversation. Hint: fix the failing script /a.sh (failure ends the current session; fail closed), or remove it and restart OpenCode to proceed.',
     );
+  });
+});
+
+describe('failure-policy (configured retry budget)', () => {
+  test('maxAttempts 1 shapes every attempt-aware failure as critical', () => {
+    expect(buildBudgetedFailure({ attempt: 1, maxAttempts: 1 }).message).toBe('Blocked: CRITICAL: Lint failed 1 time. Halting conversation. Hint: Fix errors');
+  });
+
+  test('maxAttempts 4 keeps attempt 3 soft and fails hard on attempt 4', () => {
+    expect(buildBudgetedFailure({ attempt: 3, maxAttempts: 4 }).message).toBe('Blocked: Lint failed (attempt 3/4). Hint: Fix errors');
+    expect(buildBudgetedFailure({ attempt: 4, maxAttempts: 4 }).message).toBe('Blocked: CRITICAL: Lint failed 4 times. Halting conversation. Hint: Fix errors');
+  });
+
+  test('isCritical with a custom budget reports the configured budget, not the default', () => {
+    const error = buildBudgetedFailure({ attempt: 1, maxAttempts: 1, isCritical: true, reason: 'Safety check failed. Hint: Ask the user.' });
+    expect(error.message).toBe('Blocked: CRITICAL: Safety check failed 1 time. Halting conversation. Hint: Ask the user.');
   });
 });
 

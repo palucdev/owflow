@@ -21,7 +21,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "rm -rf dist && bun run type-check && bun run test && bun run copy-markdowns",
+    "build": "rm -rf dist && bun run type-check && bun run lint && bun run test && bun run copy-markdowns",
     "copy-markdowns": "bun run ./scripts/copy-markdowns.js",
     "lint": "eslint . && bun scripts/check-test-fs.js",
     "lint:fix": "eslint . --fix",

@@ -79,6 +79,7 @@ export interface ProcessFailureErrorOptions {
   readonly event: EventName;
   readonly attempt?: number;
   readonly isCritical?: boolean;
+  readonly maxAttempts?: number;
 }
 
 const JSON_REASON_PREFIX = '{';
@@ -199,25 +200,27 @@ interface CriticalFailureFormatOptions {
 
 const formatCriticalFailure = (options: CriticalFailureFormatOptions): Error => {
   const { mainReason, messageAttempt, hint } = options;
+  const attemptNoun = messageAttempt === 1 ? 'time' : 'times';
   const criticalReason = mainReason.startsWith(CRITICAL_SIGNAL_MARKER)
     ? mainReason
-    : `${CRITICAL_SIGNAL_MARKER} ${stripTrailingFailed(mainReason)} failed ${messageAttempt} times. Halting conversation.`;
+    : `${CRITICAL_SIGNAL_MARKER} ${stripTrailingFailed(mainReason)} failed ${messageAttempt} ${attemptNoun}. Halting conversation.`;
   const normalized = criticalReason.endsWith('.') ? criticalReason : `${criticalReason}.`;
   return new Error(`Blocked: ${normalized} Hint: ${hint}`);
 };
 
 const formatAttemptAwareFailure = (options: ProcessFailureErrorOptions): Error => {
-  const { scriptPath, reason, event, attempt, isCritical } = options;
+  const { scriptPath, reason, event, attempt, isCritical, maxAttempts } = options;
   const rawReason = reason === undefined ? undefined : (extractJsonReason(reason) ?? reason);
   const summary = extractSummary(rawReason, rawReason || `hook ${scriptPath} failed`);
   const parts = splitReasonHint(stripBlockedPrefix(summary));
   const mainReason = stripStaleAttemptSuffix(parts.mainReason);
   const hint = parts.hasCustomHint ? parts.hint : buildDefaultHint(scriptPath, event);
-  const effectiveAttempt = attempt ?? MAX_HOOK_FAILURES;
-  if (isCritical !== true && effectiveAttempt < MAX_HOOK_FAILURES) {
-    return new Error(`Blocked: ${mainReason} (attempt ${effectiveAttempt}/${MAX_HOOK_FAILURES}). Hint: ${hint}`);
+  const budget = maxAttempts ?? MAX_HOOK_FAILURES;
+  const effectiveAttempt = attempt ?? budget;
+  if (isCritical !== true && effectiveAttempt < budget) {
+    return new Error(`Blocked: ${mainReason} (attempt ${effectiveAttempt}/${budget}). Hint: ${hint}`);
   }
-  const messageAttempt = isCritical === true ? MAX_HOOK_FAILURES : effectiveAttempt;
+  const messageAttempt = isCritical === true ? budget : effectiveAttempt;
   return formatCriticalFailure({ mainReason, messageAttempt, hint });
 };
 

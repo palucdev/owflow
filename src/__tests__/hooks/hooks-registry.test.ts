@@ -41,7 +41,7 @@ test('event tables pin 16 lifecycle events, 32 host events, and 5 excluded names
 test('scanHooks validates directory existence and directory type', () => {
   const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'anchor-validation');
   const missing = path.join(root, 'absent');
-  expect(scanHooks(missing)).toEqual({ entries: [], failures: [] });
+  expect(scanHooks(missing)).toEqual({ entries: [], failures: [], retryConfig: { retries: {} } });
 
   const notDirectory = path.join(root, 'file-anchor');
   fs.writeFileSync(notDirectory, 'x');
@@ -130,4 +130,34 @@ test('scanHooks silently ignores OS and editor noise (.DS_Store, README.md, thum
   expect(scan.failures).toEqual([]);
   expect(scan.entries).toHaveLength(1);
   expect(scan.entries[0]!.event).toBe(HookEventName.ToolExecuteBefore);
+});
+
+test('scanHooks admits hooks.json as the retry configuration file without registering a hook entry', () => {
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'config-admission');
+  const hooksDirectory = path.join(root, '.owflow', 'hooks');
+  fs.writeFileSync(path.join(hooksDirectory, 'hooks.json'), '{"retries": {"tool.execute.after": 1, "tool.execute.before": 0}}');
+  fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
+
+  const scan = scanHooks(hooksDirectory, { which: resolveBash });
+  expect(scan.failures).toEqual([]);
+  expect(scan.entries).toHaveLength(1);
+  expect(scan.entries[0]!.event).toBe(HookEventName.ToolExecuteBefore);
+  expect(scan.retryConfig).toEqual({ retries: { 'tool.execute.after': 1, 'tool.execute.before': 0 } });
+});
+
+test('scanHooks still rejects non-config json files as unroutable and keeps default retries', () => {
+  const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'config-impostors');
+  const hooksDirectory = path.join(root, '.owflow', 'hooks');
+  fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '');
+  fs.writeFileSync(path.join(hooksDirectory, 'other.json'), '{"retries": {"tool.execute.after": 9}}');
+  fs.writeFileSync(path.join(hooksDirectory, 'Hooks.json'), '{"retries": {"tool.execute.after": 9}}');
+
+  expect(() => scanHooks(hooksDirectory)).toThrow(/2 invalid entries/);
+  const report = scanHooks(hooksDirectory, { mode: HookDigestMode.Report, which: resolveBash });
+  expect(report.entries).toHaveLength(1);
+  expect(report.failures.map((failure) => failure.error)).toEqual([
+    'extension ".json" is not routable (expected .sh or .ps1)',
+    'extension ".json" is not routable (expected .sh or .ps1)',
+  ]);
+  expect(report.retryConfig).toEqual({ retries: {} });
 });
