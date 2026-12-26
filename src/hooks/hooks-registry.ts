@@ -6,11 +6,13 @@ import {
   HookDigestMode,
   HOOK_EVENT_NAMES,
   type HookRegistryEntry,
+  type HookRetryConfig,
   type HookScan,
   type HookValidationFailure,
   type InterpreterResolution,
   type EventName,
 } from '../types/hook-types.js';
+import { EMPTY_HOOK_RETRY_CONFIG, HOOKS_CONFIG_FILENAME, loadHookRetryConfig } from './hooks-config.js';
 import { hooksLocationLabel } from '../utils/workflow-paths.js';
 
 const STEM_TO_EVENT = new Map<string, EventName>(HOOK_EVENT_NAMES.map((event) => [event.replaceAll('.', '-'), event]));
@@ -50,6 +52,7 @@ const validateHookEvent = (stem: string): HookNameValidation => {
 interface HookScanState {
   readonly hooksDirectory: string;
   readonly interpreters: Record<'.sh' | '.ps1', InterpreterResolution>;
+  retryConfig: HookRetryConfig;
   readonly entries: HookRegistryEntry[];
   readonly failures: HookValidationFailure[];
   readonly seenStems: Map<string, HookRegistryEntry>;
@@ -117,10 +120,27 @@ const registerHookEntry = (resolvedHook: ResolvedHook, state: HookScanState): vo
   state.failures.push({ path: existing.path, error });
 };
 
+const digestRetryConfig = (dirent: Dirent, state: HookScanState): void => {
+  const entryPath = path.join(state.hooksDirectory, dirent.name);
+  if (!dirent.isFile()) {
+    failValidation({ state, entryPath, error: `"${HOOKS_CONFIG_FILENAME}" must be a regular file, not a directory` });
+    return;
+  }
+  try {
+    state.retryConfig = loadHookRetryConfig(state.hooksDirectory);
+  } catch (error) {
+    failValidation({ state, entryPath, error: error instanceof Error ? error.message : String(error) });
+  }
+};
+
 const scanEntries = (state: HookScanState): void => {
   const dirents = fs.readdirSync(state.hooksDirectory, { withFileTypes: true });
   for (const dirent of dirents) {
     if (isIgnoredFile(dirent.name)) continue;
+    if (dirent.name === HOOKS_CONFIG_FILENAME) {
+      digestRetryConfig(dirent, state);
+      continue;
+    }
     const resolvedHook = resolveHookScript(dirent, state);
     if (resolvedHook) registerHookEntry(resolvedHook, state);
   }
@@ -139,12 +159,12 @@ const RECOVERY_HINT =
   'Hint: fix or remove the invalid file(s) and restart OpenCode. User hooks are bypassed until the hooks directory validates; the built-in destructive-command guard remains active. To start without user hooks, set OWFLOW_HOOKS_DISABLED=1.';
 
 export const scanHooks = (hooksDirectory: string, options: { mode?: HookDigestMode; which?: (command: string) => string | null } = {}): HookScan => {
-  if (!fs.existsSync(hooksDirectory)) return { entries: [], failures: [] };
+  if (!fs.existsSync(hooksDirectory)) return { entries: [], failures: [], retryConfig: EMPTY_HOOK_RETRY_CONFIG };
 
   if (!fs.statSync(hooksDirectory).isDirectory()) {
     const failures = [{ path: hooksDirectory, error: `the hooks anchor exists but is not a directory (${hooksLocationLabel})` }];
     if ((options.mode ?? HookDigestMode.FailFast) === HookDigestMode.FailFast) throw new Error(formatFatal(failures));
-    return { entries: [], failures };
+    return { entries: [], failures, retryConfig: EMPTY_HOOK_RETRY_CONFIG };
   }
 
   const mode = options.mode ?? HookDigestMode.FailFast;
@@ -152,6 +172,7 @@ export const scanHooks = (hooksDirectory: string, options: { mode?: HookDigestMo
   const state: HookScanState = {
     hooksDirectory,
     interpreters: resolveInterpreters(which),
+    retryConfig: EMPTY_HOOK_RETRY_CONFIG,
     entries: [],
     failures: [],
     seenStems: new Map<string, HookRegistryEntry>(),
@@ -162,7 +183,7 @@ export const scanHooks = (hooksDirectory: string, options: { mode?: HookDigestMo
   if (mode === HookDigestMode.FailFast && state.failures.length > 0) {
     throw new Error(formatFatal(state.failures));
   }
-  return { entries: state.entries, failures: state.failures };
+  return { entries: state.entries, failures: state.failures, retryConfig: state.retryConfig };
 };
 
 const formatFatal = (failures: readonly HookValidationFailure[]): string => {

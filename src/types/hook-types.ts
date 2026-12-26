@@ -100,9 +100,16 @@ export interface HookValidationFailure {
   readonly error: string;
 }
 
+export type RetryConfiguredEvent = HookEventName.ToolExecuteBefore | HookEventName.ToolExecuteAfter;
+
+export interface HookRetryConfig {
+  readonly retries: Partial<Record<RetryConfiguredEvent, number>>;
+}
+
 export interface HookScan {
   readonly entries: readonly HookRegistryEntry[];
   readonly failures: readonly HookValidationFailure[];
+  readonly retryConfig: HookRetryConfig;
 }
 
 export enum HookRunState {
