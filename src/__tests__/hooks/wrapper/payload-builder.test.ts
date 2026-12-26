@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildStdinPayload, eventTypeFrom, sessionIDFrom } from '../../../hooks/wrapper/payload-builder.js';
+import { buildStdinPayload, eventTypeFrom, sessionIDFrom, toOutputRecord } from '../../../hooks/wrapper/payload-builder.js';
 import { HookEventName, HostEventName } from '../../../types/hook-types.js';
 
 const NULL_VALUE: null = JSON.parse('null');
@@ -20,6 +20,37 @@ describe('payload-builder (stdin payload composition)', () => {
       event: 'tool.execute.before',
       context: { tool: 'bash' },
     });
+  });
+});
+
+describe('payload-builder (owflow attempt context)', () => {
+  test('buildStdinPayload injects the owflow block with attempt, maxAttempts, and lastHint', () => {
+    const raw = buildStdinPayload({
+      event: HookEventName.ToolExecuteBefore,
+      input: {},
+      sessionID: 'ses_attempt',
+      owflow: { attempt: 2, maxAttempts: 3, lastHint: 'Fix the config' },
+    });
+    const parsed = JSON.parse(raw);
+    expect(parsed.owflow).toEqual({ attempt: 2, maxAttempts: 3, lastHint: 'Fix the config' });
+  });
+
+  test('buildStdinPayload omits lastHint when absent and the whole owflow block when not provided', () => {
+    const withContext = JSON.parse(buildStdinPayload({ event: HookEventName.ToolExecuteBefore, input: {}, owflow: { attempt: 1, maxAttempts: 3 } }));
+    expect(withContext.owflow).toEqual({ attempt: 1, maxAttempts: 3 });
+    expect('lastHint' in withContext.owflow).toBe(false);
+
+    const bare = JSON.parse(buildStdinPayload({ event: HookEventName.ToolExecuteBefore, input: {} }));
+    expect('owflow' in bare).toBe(false);
+  });
+
+  test('toOutputRecord narrows record outputs and rejects everything else', () => {
+    const record = { output: 'text' };
+    expect(toOutputRecord(record)).toBe(record);
+    expect(toOutputRecord('nope')).toBeUndefined();
+    expect(toOutputRecord(undefined)).toBeUndefined();
+    expect(toOutputRecord(['array'])).toBeUndefined();
+    expect(toOutputRecord(JSON.parse('null'))).toBeUndefined();
   });
 });
 

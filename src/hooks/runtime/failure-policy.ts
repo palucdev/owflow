@@ -208,23 +208,41 @@ const formatCriticalFailure = (options: CriticalFailureFormatOptions): Error => 
   return new Error(`Blocked: ${normalized} Hint: ${hint}`);
 };
 
-const formatAttemptAwareFailure = (options: ProcessFailureErrorOptions): Error => {
-  const { scriptPath, reason, event, attempt, isCritical, maxAttempts } = options;
+interface AttemptAwareFailureParts {
+  readonly mainReason: string;
+  readonly hint: string;
+  readonly budget: number;
+  readonly effectiveAttempt: number;
+}
+
+const resolveAttemptAwareParts = (options: ProcessFailureErrorOptions): AttemptAwareFailureParts => {
+  const { scriptPath, reason, event, attempt, maxAttempts } = options;
   const rawReason = reason === undefined ? undefined : (extractJsonReason(reason) ?? reason);
   const summary = extractSummary(rawReason, rawReason || `hook ${scriptPath} failed`);
   const parts = splitReasonHint(stripBlockedPrefix(summary));
-  const mainReason = stripStaleAttemptSuffix(parts.mainReason);
-  const hint = parts.hasCustomHint ? parts.hint : buildDefaultHint(scriptPath, event);
   const budget = maxAttempts ?? MAX_HOOK_FAILURES;
-  const effectiveAttempt = attempt ?? budget;
-  if (isCritical !== true && effectiveAttempt < budget) {
+  return {
+    mainReason: stripStaleAttemptSuffix(parts.mainReason),
+    hint: parts.hasCustomHint ? parts.hint : buildDefaultHint(scriptPath, event),
+    budget,
+    effectiveAttempt: attempt ?? budget,
+  };
+};
+
+const formatAttemptAwareFailure = (options: ProcessFailureErrorOptions): Error => {
+  const { mainReason, hint, budget, effectiveAttempt } = resolveAttemptAwareParts(options);
+  if (options.isCritical !== true && effectiveAttempt < budget) {
     return new Error(`Blocked: ${mainReason} (attempt ${effectiveAttempt}/${budget}). Hint: ${hint}`);
   }
-  const messageAttempt = isCritical === true ? budget : effectiveAttempt;
+  const messageAttempt = options.isCritical === true ? budget : effectiveAttempt;
   return formatCriticalFailure({ mainReason, messageAttempt, hint });
 };
 
 const hasAttemptContext = (options: ProcessFailureErrorOptions): boolean => options.attempt !== undefined || options.isCritical === true;
+
+// The hint attempt-aware formatting embeds: the failure tracker stores it as the
+// session's last agent-facing hint and re-injects it into later hook payloads.
+export const resolveFailureHint = (options: ProcessFailureErrorOptions): string => resolveAttemptAwareParts(options).hint;
 
 export const buildProcessFailureError = (options: ProcessFailureErrorOptions): Error =>
   hasAttemptContext(options) ? formatAttemptAwareFailure(options) : buildLegacyProcessFailureError(options);

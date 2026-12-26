@@ -188,5 +188,6 @@ export interface HooksWrapperOptions {
   readonly statusFile?: string;
   readonly logFile?: string;
   readonly disableFile?: string;
+  readonly stateDirectory?: string;
   readonly endSession?: (sessionID: string) => Promise<void> | void;
 }

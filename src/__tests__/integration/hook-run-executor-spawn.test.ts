@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { EMPTY_HOOK_RETRY_CONFIG } from '../../hooks/hooks-config.js';
 import { CircuitBreakerTracker } from '../../hooks/runtime/circuit-breaker.js';
 import { HookDisableTracker } from '../../hooks/runtime/disable-tracker.js';
-import { SessionAbortController } from '../../hooks/runtime/failure-policy.js';
+import { HookFailureTracker, SessionAbortController } from '../../hooks/runtime/failure-policy.js';
 import { StatusRecorder } from '../../hooks/runtime/status-recorder.js';
 import { executeHookRun, type HookRunDependencies } from '../../hooks/wrapper/hook-run-executor.js';
 import { HookEventName, HookRunState, type HookRegistryEntry } from '../../types/hook-types.js';
@@ -29,6 +30,8 @@ const makeDependencies = (root: string, ended: string[]): HookRunDependencies =>
   }),
   circuitBreaker: new CircuitBreakerTracker(),
   disableTracker: new HookDisableTracker({ file: path.join(root, 'disabled.json') }),
+  failureTracker: new HookFailureTracker(),
+  retryConfig: EMPTY_HOOK_RETRY_CONFIG,
   activeProcesses: new Set<ReturnType<typeof Bun.spawn>>(),
   workspace: root,
 });
@@ -93,8 +96,8 @@ describe('hook-run-executor (successful runs)', () => {
   });
 });
 
-describe('hook-run-executor (failing lifecycle-gate run)', () => {
-  test('failing lifecycle-gate run rejects with Blocked error, aborts the session, and records FAILURE', async () => {
+describe('hook-run-executor (failing tool-gate run)', () => {
+  test('failing tool gate run rejects with the soft attempt error, keeps the session alive, and records FAILURE', async () => {
     const root = path.join(SCRATCH_ROOT, 'failing-gate');
     const ended: string[] = [];
     const dependencies = makeDependencies(root, ended);
@@ -104,9 +107,9 @@ describe('hook-run-executor (failing lifecycle-gate run)', () => {
     fs.writeFileSync(scriptPath, '#!/usr/bin/env bash\necho "gate failed" >&2\nexit 2\n', { mode: EXECUTABLE_MODE });
     const entry = makeEntry(scriptPath);
 
-    await expect(executeHookRun(makeRequest({ dependencies, entry }))).rejects.toThrow(/Blocked: gate failed\./);
+    await expect(executeHookRun(makeRequest({ dependencies, entry }))).rejects.toThrow(/Blocked: gate failed \(attempt 1\/3\)/);
 
     expect(dependencies.statusRecorder.getStatus(HookEventName.ToolExecuteBefore)?.status).toBe(HookRunState.FAILURE);
-    expect(ended).toEqual(['ses_exec']);
+    expect(ended).toEqual([]);
   });
 });

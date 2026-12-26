@@ -225,7 +225,7 @@ describe('hooks-wrapper (session abort deduplication)', () => {
     const root = path.join(SCRATCH_ROOT, 'abort-dedup');
     const hooksDirectory = path.join(root, '.owflow', 'hooks');
     fs.mkdirSync(hooksDirectory, { recursive: true });
-    fs.writeFileSync(path.join(hooksDirectory, 'tool-execute-before.sh'), '#!/usr/bin/env bash\necho "tool gate failed" >&2\nexit 1\n', {
+    fs.writeFileSync(path.join(hooksDirectory, 'shell-env.sh'), '#!/usr/bin/env bash\necho "shell env gate failed" >&2\nexit 1\n', {
       mode: EXECUTABLE_MODE,
     });
     fs.writeFileSync(path.join(hooksDirectory, 'command-execute-before.sh'), '#!/usr/bin/env bash\necho "cmd gate failed" >&2\nexit 1\n', {
@@ -239,8 +239,9 @@ describe('hooks-wrapper (session abort deduplication)', () => {
       },
     });
 
-    await expect(wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID: 'ses_dedup' }, output: {} })).rejects.toThrow(
-      /tool gate failed/,
+    // tool hooks escalate softly now, so the cooldown dedup fixtures use non-tool gates that still fail closed.
+    await expect(wrapper.runHook({ event: HookEventName.ShellEnv, input: { sessionID: 'ses_dedup' }, output: {} })).rejects.toThrow(
+      /shell env gate failed/,
     );
     await expect(wrapper.runHook({ event: HookEventName.CommandExecuteBefore, input: { sessionID: 'ses_dedup' }, output: {} })).rejects.toThrow(
       /cmd gate failed/,
@@ -249,8 +250,8 @@ describe('hooks-wrapper (session abort deduplication)', () => {
 
     // A new chat.message turn clears the session abort cooldown even when no chat-message hook exists
     await wrapper.runHook({ event: HookEventName.ChatMessage, input: { sessionID: 'ses_dedup' }, output: {} });
-    await expect(wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID: 'ses_dedup' }, output: {} })).rejects.toThrow(
-      /tool gate failed/,
+    await expect(wrapper.runHook({ event: HookEventName.ShellEnv, input: { sessionID: 'ses_dedup' }, output: {} })).rejects.toThrow(
+      /shell env gate failed/,
     );
     expect(ended).toEqual(['ses_dedup', 'ses_dedup']);
 

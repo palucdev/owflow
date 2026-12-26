@@ -1,6 +1,13 @@
 import { HookEventName } from '../../types/hook-types.js';
-import { buildCircuitBreakerError, buildInterpreterUnavailableError, buildProcessFailureError, buildSpawnError } from '../runtime/failure-policy.js';
+import { buildCircuitBreakerError, buildInterpreterUnavailableError, buildSpawnError } from '../runtime/failure-policy.js';
 import { HookSpawnError, type HookProcessResult } from '../runtime/process-executor.js';
+import {
+  appendOutputText,
+  recordSuccessfulToolRun,
+  resolveFailureOutcome,
+  type FailureOutcome,
+  type FailureOutcomeOptions,
+} from './tool-failure-escalation.js';
 import { HookRunOperations, type HookRunRequest } from './run-operations.js';
 
 export type { HookRunDependencies, HookRunRequest } from './run-operations.js';
@@ -65,6 +72,43 @@ const spawnHookProcess = async (request: HookRunRequest, ops: HookRunOperations)
 const isSilentEventSuccess = (request: HookRunRequest, result: HookProcessResult): boolean =>
   result.isOk && request.event === HookEventName.Event && result.rawStdout.trim().length === 0 && result.rawStderr.trim().length === 0;
 
+const trackerBoundOptions = (request: HookRunRequest): Omit<FailureOutcomeOptions, 'rawReason' | 'stdout' | 'stderr'> => ({
+  event: request.event,
+  scriptPath: request.entry.path,
+  sessionID: request.sessionID,
+  tracker: request.dependencies.failureTracker,
+  retryConfig: request.dependencies.retryConfig,
+});
+
+interface ConcludeFailureOptions {
+  readonly request: HookRunRequest;
+  readonly ops: HookRunOperations;
+  readonly result: HookProcessResult;
+}
+
+// The outcome (and its agent-facing reason) resolves before terminal recording
+// so status entries and JSONL logs carry the final reason the agent faces.
+const concludeFailedRun = async (options: ConcludeFailureOptions): Promise<void> => {
+  const { request, ops, result } = options;
+  const outcome: FailureOutcome = resolveFailureOutcome({
+    ...trackerBoundOptions(request),
+    rawReason: result.reason,
+    stdout: result.rawStdout,
+    stderr: result.rawStderr,
+  });
+  ops.recordTerminalStatus(result, outcome.reason);
+  ops.appendTerminalLog(result, outcome.reason);
+
+  if (outcome.action === 'continue') {
+    appendOutputText(request.output, outcome.reason);
+    return;
+  }
+  if (outcome.action === 'abort') {
+    await ops.abortSession();
+  }
+  throw outcome.error;
+};
+
 export const executeHookRun = async (request: HookRunRequest): Promise<void> => {
   const ops = new HookRunOperations(request);
   if (isDisabledHook(ops)) return;
@@ -80,10 +124,12 @@ export const executeHookRun = async (request: HookRunRequest): Promise<void> => 
     return;
   }
 
-  ops.recordTerminalStatus(result);
-  ops.appendTerminalLog(result);
-  if (result.isOk) return;
+  if (result.isOk) {
+    recordSuccessfulToolRun(trackerBoundOptions(request));
+    ops.recordTerminalStatus(result);
+    ops.appendTerminalLog(result);
+    return;
+  }
 
-  await ops.abortSession();
-  throw buildProcessFailureError({ scriptPath: request.entry.path, reason: result.reason, event: request.event });
+  await concludeFailedRun({ request, ops, result });
 };

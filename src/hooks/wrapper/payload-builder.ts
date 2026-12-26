@@ -2,11 +2,18 @@ import type { EventName } from '../../types/hook-types.js';
 
 const IDENTITY_KEYS: readonly string[] = ['id', 'sessionID', 'messageID', 'partID', 'callID', 'providerID', 'type', 'name', 'tool'];
 
+export interface OwflowAttemptContext {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly lastHint?: string;
+}
+
 export interface StdinPayloadOptions {
   readonly event: EventName;
   readonly input?: unknown;
   readonly output?: unknown;
   readonly sessionID?: string;
+  readonly owflow?: OwflowAttemptContext;
 }
 
 const isObject = (value: unknown): value is object => value !== null && typeof value === 'object';
@@ -92,12 +99,22 @@ const mergeContext = (options: StdinPayloadOptions): Record<string, unknown> => 
   return context;
 };
 
+// Narrows the host-provided output into the record shape the escalation loop mutates.
+export const toOutputRecord = (output: unknown): Record<string, unknown> | undefined => (isRecord(output) ? output : undefined);
+
+const serializeOwflowContext = (context: OwflowAttemptContext): Record<string, unknown> => ({
+  attempt: context.attempt,
+  maxAttempts: context.maxAttempts,
+  ...(context.lastHint !== undefined && { lastHint: context.lastHint }),
+});
+
 export const buildStdinPayload = (options: StdinPayloadOptions): string => {
   const seen = new WeakSet<object>();
   return JSON.stringify(
     {
       event: options.event,
       ...(options.sessionID && { session: { sessionID: options.sessionID } }),
+      ...(options.owflow && { owflow: serializeOwflowContext(options.owflow) }),
       context: mergeContext(options),
     },
     (_key, value) => serializeValue(value, seen),

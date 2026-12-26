@@ -1,7 +1,7 @@
-import { HookRunState, type EventName, type HookRegistryEntry, type HookRuntimeEntry } from '../../types/hook-types.js';
+import { HookRunState, type EventName, type HookRegistryEntry, type HookRetryConfig, type HookRuntimeEntry } from '../../types/hook-types.js';
 import type { CircuitBreakerCheckResult, CircuitBreakerTracker } from '../runtime/circuit-breaker.js';
 import type { HookDisableTracker } from '../runtime/disable-tracker.js';
-import type { SessionAbortController } from '../runtime/failure-policy.js';
+import { SessionAbortController, type HookFailureTracker } from '../runtime/failure-policy.js';
 import { executeHookProcess, type HookProcessResult } from '../runtime/process-executor.js';
 import { NON_SESSION_STREAM_CAP_BYTES, type StatusRecorder } from '../runtime/status-recorder.js';
 
@@ -10,6 +10,8 @@ export interface HookRunDependencies {
   readonly abortController: SessionAbortController;
   readonly circuitBreaker: CircuitBreakerTracker;
   readonly disableTracker: HookDisableTracker;
+  readonly failureTracker: HookFailureTracker;
+  readonly retryConfig: HookRetryConfig;
   readonly activeProcesses: Set<ReturnType<typeof Bun.spawn>>;
   readonly workspace: string;
 }
@@ -19,6 +21,7 @@ export interface HookRunRequest {
   readonly entry: HookRegistryEntry;
   readonly event: EventName;
   readonly sessionID?: string;
+  readonly output?: Record<string, unknown>;
   readonly stdinText: string;
   readonly runId: string;
   readonly startedAt: number;
@@ -205,7 +208,8 @@ export class HookRunOperations {
     this.recorder.flushStatus();
   }
 
-  recordTerminalStatus(result: HookProcessResult): void {
+  recordTerminalStatus(result: HookProcessResult, reason?: string): void {
+    const effectiveReason = reason ?? result.reason;
     this.recorder.setStatus(
       this.event,
       buildStatusEntry({
@@ -213,21 +217,22 @@ export class HookRunOperations {
         startedAt: this.startedAt,
         finishedAt: result.finishedAt,
         durationMs: result.durationMs,
-        ...(result.reason && { reason: result.reason }),
+        ...(effectiveReason && { reason: effectiveReason }),
         ...(this.sessionID && { sessionID: this.sessionID }),
       }),
     );
     this.recorder.flushStatus();
   }
 
-  appendTerminalLog(result: HookProcessResult): void {
+  appendTerminalLog(result: HookProcessResult, reason?: string): void {
+    const effectiveReason = reason ?? result.reason;
     this.appendLog({
       status: result.isOk ? HookRunState.SUCCESS : HookRunState.FAILURE,
       finishedAt: result.finishedAt,
       durationMs: result.durationMs,
       exitCode: result.exitCode,
       signal: result.signal,
-      ...(result.reason && { reason: result.reason }),
+      ...(effectiveReason && { reason: effectiveReason }),
       stdout: capStream(result.rawStdout, this.sessionID),
       stderr: capStream(result.rawStderr, this.sessionID),
     });
