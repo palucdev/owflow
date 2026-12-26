@@ -21,7 +21,13 @@ import { writeHookCrashLog, resolveHooksDisableFile } from './hooks-persistence.
 import { executeHookRun, type HookRunDependencies } from './wrapper/hook-run-executor.js';
 import { buildOwflowAttemptContext } from './wrapper/tool-failure-escalation.js';
 import { createEventRunSerializer } from './wrapper/event-run-serializer.js';
-import { buildStdinPayload as composeStdinPayload, eventTypeFrom, sessionIDFrom, toOutputRecord, type StdinPayloadOptions } from './wrapper/payload-builder.js';
+import {
+  buildStdinPayload as composeStdinPayload,
+  eventTypeFrom,
+  sessionIDFrom,
+  toOutputRecord,
+  type StdinPayloadOptions,
+} from './wrapper/payload-builder.js';
 
 export { CircuitBreakerTracker, type CircuitBreakerEntry } from './runtime/circuit-breaker.js';
 

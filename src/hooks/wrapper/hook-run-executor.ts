@@ -9,6 +9,7 @@ import {
   type FailureOutcomeOptions,
 } from './tool-failure-escalation.js';
 import { HookRunOperations, type HookRunRequest } from './run-operations.js';
+import { bridgePostToolHint } from './tool-output-bridge.js';
 
 export type { HookRunDependencies, HookRunRequest } from './run-operations.js';
 
@@ -128,6 +129,9 @@ export const executeHookRun = async (request: HookRunRequest): Promise<void> => 
     recordSuccessfulToolRun(trackerBoundOptions(request));
     ops.recordTerminalStatus(result);
     ops.appendTerminalLog(result);
+    // Status/log recording completes first; the bridge only mutates the
+    // host-provided output record so the hint reaches agent context.
+    bridgePostToolHint({ event: request.event, output: request.output, stdout: result.rawStdout });
     return;
   }
 

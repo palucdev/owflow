@@ -104,7 +104,9 @@ describe('tool-failure-escalation (soft tool.execute.before failures)', () => {
 
     expect(outcome.action).toBe('abort');
     expect(outcome.error.message).toContain('Blocked: CRITICAL: Safety check failed 3 times. Halting conversation.');
-    expect(tracker.getCount({ event: HookEventName.ToolExecuteBefore, checkKey: SCRIPT_PATH, sessionID: SESSION_ID })).toBe(EXPECTED_DEFAULT_ATTEMPTS);
+    expect(tracker.getCount({ event: HookEventName.ToolExecuteBefore, checkKey: SCRIPT_PATH, sessionID: SESSION_ID })).toBe(
+      EXPECTED_DEFAULT_ATTEMPTS,
+    );
   });
 });
 
@@ -182,7 +184,11 @@ describe('tool-failure-escalation (counter resets)', () => {
   });
 });
 
-const buildPayloadContext = (options: { readonly event: HookEventName; readonly tracker: HookFailureTracker; readonly retryConfig?: HookRetryConfig }) =>
+const buildPayloadContext = (options: {
+  readonly event: HookEventName;
+  readonly tracker: HookFailureTracker;
+  readonly retryConfig?: HookRetryConfig;
+}) =>
   buildOwflowAttemptContext({
     event: options.event,
     scriptPath: SCRIPT_PATH,
@@ -197,7 +203,10 @@ describe('tool-failure-escalation (owflow payload context)', () => {
   });
 
   test('the first attempt carries attempt 1 and the default budget without a lastHint', () => {
-    expect(buildPayloadContext({ event: HookEventName.ToolExecuteBefore, tracker: new HookFailureTracker() })).toEqual({ attempt: 1, maxAttempts: 3 });
+    expect(buildPayloadContext({ event: HookEventName.ToolExecuteBefore, tracker: new HookFailureTracker() })).toEqual({
+      attempt: 1,
+      maxAttempts: 3,
+    });
   });
 
   test('after a hinted failure the next payload carries the raised attempt and the stored last hint', () => {
@@ -218,7 +227,11 @@ describe('tool-failure-escalation (owflow payload context)', () => {
 
   test('a custom retry budget is reflected in the payload maxAttempts', () => {
     expect(
-      buildPayloadContext({ event: HookEventName.ToolExecuteBefore, tracker: new HookFailureTracker(), retryConfig: { retries: { 'tool.execute.before': 1 } } }),
+      buildPayloadContext({
+        event: HookEventName.ToolExecuteBefore,
+        tracker: new HookFailureTracker(),
+        retryConfig: { retries: { 'tool.execute.before': 1 } },
+      }),
     ).toEqual({ attempt: 1, maxAttempts: 2 });
   });
 });

@@ -15,6 +15,8 @@ import { createVirtualFsHarness } from '../../fixtures/virtual-fs.js';
 // inert here and HookRunOperations.spawn is stubbed per test.
 const INERT_BASH_PATH = '/bin/bash';
 const SESSION_ID = 'ses_esc';
+// The PR default budget: three total attempts per (event, script, session).
+const FINAL_ATTEMPT = 3;
 
 const workspaceHarness = createVirtualFsHarness('hook-run-executor-escalation');
 
@@ -80,7 +82,7 @@ afterEach(() => {
   mock.restore();
 });
 
-describe('hook-run-executor (tool failure escalation wiring)', () => {
+describe('hook-run-executor (soft tool failure escalation wiring)', () => {
   test('soft tool.execute.after failure resolves, bridges the block into output, and records the counter', async () => {
     const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'soft-after');
     const { dependencies, ended, tracker } = makeDependencies(root);
@@ -119,7 +121,9 @@ describe('hook-run-executor (tool failure escalation wiring)', () => {
       spawnSpy.mockRestore();
     }
   });
+});
 
+describe('hook-run-executor (hard tool failures and counter resets)', () => {
   test('the final tool failure aborts the session and throws the critical error', async () => {
     const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'hard-before');
     const { dependencies, ended, tracker } = makeDependencies(root);
@@ -134,7 +138,7 @@ describe('hook-run-executor (tool failure escalation wiring)', () => {
         /CRITICAL: Safety check failed 3 times\. Halting conversation/,
       );
       expect(ended).toEqual([SESSION_ID]);
-      expect(tracker.getCount(tracked)).toBe(3);
+      expect(tracker.getCount(tracked)).toBe(FINAL_ATTEMPT);
     } finally {
       spawnSpy.mockRestore();
     }
@@ -163,7 +167,9 @@ describe('hook-run-executor (tool failure escalation wiring)', () => {
       failSpy.mockRestore();
     }
   });
+});
 
+describe('hook-run-executor (non-tool gate failures)', () => {
   test('non-tool gate failures keep the byte-identical fail-closed path', async () => {
     const root = path.join(workspaceHarness.workspace().temporaryDirectory, 'legacy-gate');
     const { dependencies, ended, tracker } = makeDependencies(root);
