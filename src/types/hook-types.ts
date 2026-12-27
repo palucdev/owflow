@@ -17,6 +17,28 @@ export enum HookEventName {
   Dispose = 'dispose',
 }
 
+export const STABLE_LIFECYCLE_EVENT_NAMES = [
+  HookEventName.ToolExecuteBefore,
+  HookEventName.ToolExecuteAfter,
+  HookEventName.ToolDefinition,
+  HookEventName.ChatMessage,
+  HookEventName.ChatParams,
+  HookEventName.ChatHeaders,
+  HookEventName.CommandExecuteBefore,
+  HookEventName.ShellEnv,
+  HookEventName.Config,
+  HookEventName.Event,
+  HookEventName.Dispose,
+] as const satisfies readonly HookEventName[];
+
+export const EXPERIMENTAL_EVENT_NAMES = [
+  HookEventName.ExperimentalChatMessagesTransform,
+  HookEventName.ExperimentalChatSystemTransform,
+  HookEventName.ExperimentalSessionCompacting,
+  HookEventName.ExperimentalCompactionAutocontinue,
+  HookEventName.ExperimentalTextComplete,
+] as const satisfies readonly HookEventName[];
+
 export const DISPATCHABLE_EVENTS: readonly HookEventName[] = Object.values(HookEventName);
 
 export enum HostEventName {
@@ -58,9 +80,16 @@ export const HOST_EVENT_NAMES = Object.values(HostEventName);
 
 export type EventName = HookEventName | HostEventName;
 
-export const HOOK_EVENT_NAMES: readonly EventName[] = [...DISPATCHABLE_EVENTS, ...HOST_EVENT_NAMES];
+export const HOOK_EVENT_NAMES: readonly EventName[] = [...STABLE_LIFECYCLE_EVENT_NAMES, ...HOST_EVENT_NAMES];
 
-export const EXCLUDED_EVENT_NAMES = ['permission.ask', 'tool', 'auth', 'provider', 'experimental.provider.small_model'] as const;
+export const EXCLUDED_EVENT_NAMES = [
+  'permission.ask',
+  'tool',
+  'auth',
+  'provider',
+  'experimental.provider.small_model',
+  ...EXPERIMENTAL_EVENT_NAMES,
+] as const;
 
 export const isHostEventName = (value: string): boolean => {
   return HOST_EVENT_NAMES.includes(value as HostEventName);

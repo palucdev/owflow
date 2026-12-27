@@ -50,10 +50,6 @@ const PASSTHROUGH_EVENTS = [
   HookEventName.ChatHeaders,
   HookEventName.CommandExecuteBefore,
   HookEventName.ShellEnv,
-  HookEventName.ExperimentalChatMessagesTransform,
-  HookEventName.ExperimentalChatSystemTransform,
-  HookEventName.ExperimentalCompactionAutocontinue,
-  HookEventName.ExperimentalTextComplete,
   HookEventName.Dispose,
 ] as const satisfies readonly EventName[];
 

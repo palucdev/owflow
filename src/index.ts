@@ -101,16 +101,12 @@ const createConfigHook = (options: ConfigHookOptions): ConfigHook => {
 
 interface SessionCompactionOptions {
   readonly directory: string;
-  readonly wrapper: HooksWrapper | undefined;
 }
 
 const createSessionCompactionHook =
   (options: SessionCompactionOptions): SessionCompactionHook =>
-  async (input, output) => {
+  async (_input, output) => {
     await rereadOrchestratorState(options.directory, output);
-    if (options.wrapper !== undefined) {
-      await options.wrapper.runHook({ event: HookEventName.ExperimentalSessionCompacting, input, output });
-    }
   };
 
 interface AgentTrackingOptions {
@@ -204,7 +200,7 @@ const OwflowPlugin: Plugin = async ({ client, directory }) => {
       fork_task,
     },
     [HookEventName.Config]: createConfigHook({ wrapper, snapshot: snapshotFromWrapper(wrapper) }),
-    [HookEventName.ExperimentalSessionCompacting]: createSessionCompactionHook({ directory, wrapper }),
+    [HookEventName.ExperimentalSessionCompacting]: createSessionCompactionHook({ directory }),
     [HookEventName.ChatMessage]: createChatMessageHook({ wrapper, agentBySession }),
     [HookEventName.ToolExecuteBefore]: createToolExecuteBeforeHook({
       wrapper,

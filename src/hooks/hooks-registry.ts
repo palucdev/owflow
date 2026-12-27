@@ -178,7 +178,9 @@ export const scanHooks = (hooksDirectory: string, options: { mode?: HookDigestMo
     seenStems: new Map<string, HookRegistryEntry>(),
   };
   scanEntries(state);
-  state.entries.sort((firstEntry, secondEntry) => firstEntry.event.localeCompare(secondEntry.event));
+  state.entries.sort(
+    (firstEntry, secondEntry) => firstEntry.event.localeCompare(secondEntry.event) || firstEntry.path.localeCompare(secondEntry.path),
+  );
   state.failures.sort((firstFailure, secondFailure) => firstFailure.path.localeCompare(secondFailure.path));
   if (mode === HookDigestMode.FailFast && state.failures.length > 0) {
     throw new Error(formatFatal(state.failures));
