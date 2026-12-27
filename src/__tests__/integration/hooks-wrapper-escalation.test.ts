@@ -225,4 +225,3 @@ describe('hooks-wrapper (escalation key isolation)', () => {
     harness.wrapper.dispose();
   });
 });
-

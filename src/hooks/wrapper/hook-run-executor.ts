@@ -1,15 +1,10 @@
 import { HookEventName } from '../../types/hook-types.js';
 import { buildCircuitBreakerError, buildInterpreterUnavailableError, buildSpawnError } from '../runtime/failure-policy.js';
 import { HookSpawnError, type HookProcessResult } from '../runtime/process-executor.js';
-import {
-  appendOutputText,
-  recordSuccessfulToolRun,
-  resolveFailureOutcome,
-  type FailureOutcome,
-  type FailureOutcomeOptions,
-} from './tool-failure-escalation.js';
+import { appendOutputText } from './tool-failure-escalation.js';
 import { HookRunOperations, type HookRunRequest } from './run-operations.js';
 import { bridgePostToolHint } from './tool-output-bridge.js';
+import { resolveRunOutcome, type RunOutcome } from './run-outcome.js';
 
 export type { HookRunDependencies, HookRunRequest } from './run-operations.js';
 
@@ -70,36 +65,42 @@ const spawnHookProcess = async (request: HookRunRequest, ops: HookRunOperations)
   }
 };
 
-const isSilentEventSuccess = (request: HookRunRequest, result: HookProcessResult): boolean =>
-  result.isOk && request.event === HookEventName.Event && result.rawStdout.trim().length === 0 && result.rawStderr.trim().length === 0;
+interface SilentCheckOptions {
+  readonly result: HookProcessResult;
+  readonly outcome: RunOutcome;
+}
 
-const trackerBoundOptions = (request: HookRunRequest): Omit<FailureOutcomeOptions, 'rawReason' | 'stdout' | 'stderr'> => ({
-  event: request.event,
-  scriptPath: request.entry.path,
-  sessionID: request.sessionID,
-  tracker: request.dependencies.failureTracker,
-  retryConfig: request.dependencies.retryConfig,
-});
+const isSilentEventSuccess = (request: HookRunRequest, options: SilentCheckOptions): boolean =>
+  options.outcome.isOk &&
+  request.event === HookEventName.Event &&
+  options.result.rawStdout.trim().length === 0 &&
+  options.result.rawStderr.trim().length === 0;
+
+interface SuccessOutputOptions {
+  readonly request: HookRunRequest;
+  readonly result: HookProcessResult;
+  readonly outcome: Extract<RunOutcome, { isOk: true }>;
+}
+
+// A mutation notice replaces the plain post-tool hint: the envelope already
+// patched the output, so only the tag reaches agent context.
+const applySuccessOutput = ({ request, result, outcome }: SuccessOutputOptions): void => {
+  if (outcome.reason !== undefined && request.event === HookEventName.ToolExecuteAfter) {
+    appendOutputText(request.output, outcome.reason);
+    return;
+  }
+  bridgePostToolHint({ event: request.event, output: request.output, stdout: result.rawStdout });
+};
 
 interface ConcludeFailureOptions {
   readonly request: HookRunRequest;
   readonly ops: HookRunOperations;
-  readonly result: HookProcessResult;
+  readonly outcome: Extract<RunOutcome, { isOk: false }>;
 }
 
 // The outcome (and its agent-facing reason) resolves before terminal recording
 // so status entries and JSONL logs carry the final reason the agent faces.
-const concludeFailedRun = async (options: ConcludeFailureOptions): Promise<void> => {
-  const { request, ops, result } = options;
-  const outcome: FailureOutcome = resolveFailureOutcome({
-    ...trackerBoundOptions(request),
-    rawReason: result.reason,
-    stdout: result.rawStdout,
-    stderr: result.rawStderr,
-  });
-  ops.recordTerminalStatus(result, outcome.reason);
-  ops.appendTerminalLog(result, outcome.reason);
-
+const concludeFailedRun = async ({ request, ops, outcome }: ConcludeFailureOptions): Promise<void> => {
   if (outcome.action === 'continue') {
     appendOutputText(request.output, outcome.reason);
     return;
@@ -118,22 +119,20 @@ export const executeHookRun = async (request: HookRunRequest): Promise<void> => 
 
   const previousStatus = ops.previousStatus();
   const result = await spawnHookProcess(request, ops);
-  ops.recordCircuitOutcome(result);
+  const outcome = resolveRunOutcome({ request, result });
+  ops.recordCircuitOutcome(result, outcome.isOk);
 
-  if (isSilentEventSuccess(request, result)) {
+  if (isSilentEventSuccess(request, { result, outcome })) {
     ops.restoreStatus(previousStatus);
     return;
   }
 
-  if (result.isOk) {
-    recordSuccessfulToolRun(trackerBoundOptions(request));
-    ops.recordTerminalStatus(result);
-    ops.appendTerminalLog(result);
-    // Status/log recording completes first; the bridge only mutates the
-    // host-provided output record so the hint reaches agent context.
-    bridgePostToolHint({ event: request.event, output: request.output, stdout: result.rawStdout });
+  ops.recordTerminalStatus(result, outcome.reason);
+  ops.appendTerminalLog(result, outcome.reason);
+
+  if (outcome.isOk) {
+    applySuccessOutput({ request, result, outcome });
     return;
   }
-
-  await concludeFailedRun({ request, ops, result });
+  await concludeFailedRun({ request, ops, outcome });
 };

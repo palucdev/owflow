@@ -4,8 +4,7 @@ export function failMutation(detail: string): never {
   throw new MutationProtocolError(detail);
 }
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const assertPlainObject = (value: unknown, label: string): Record<string, unknown> => {
   if (!isPlainObject(value)) failMutation(`"${label}" must be a plain object`);

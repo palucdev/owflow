@@ -73,7 +73,10 @@ describe('mutation-appliers (chat.message validation)', () => {
     expectMutationRejection({ event: 'chat.message', output: {}, patch: { message: 'swap' } }, /"message" must be a plain object/);
     expectMutationRejection({ event: 'chat.message', output: {}, patch: { message: { agent: false } } }, /"message\.agent" must be a string/);
     expectMutationRejection({ event: 'chat.message', output: {}, patch: { message: { system: true } } }, /"message\.system" must be a string/);
-    expectMutationRejection({ event: 'chat.message', output: {}, patch: { message: { model: 'openai' } } }, /"message\.model" must be a plain object/);
+    expectMutationRejection(
+      { event: 'chat.message', output: {}, patch: { message: { model: 'openai' } } },
+      /"message\.model" must be a plain object/,
+    );
     expectMutationRejection(
       { event: 'chat.message', output: {}, patch: { message: { model: { providerID: 'openai', vendor: 'x' } } } },
       /unsupported field "vendor" in message\.model/,
@@ -82,7 +85,10 @@ describe('mutation-appliers (chat.message validation)', () => {
       { event: 'chat.message', output: {}, patch: { message: { model: { providerID: 'openai' } } } },
       /"message\.model\.modelID" must be a string/,
     );
-    expectMutationRejection({ event: 'chat.message', output: {}, patch: { message: { tools: ['bash'] } } }, /"message\.tools" must be a plain object/);
+    expectMutationRejection(
+      { event: 'chat.message', output: {}, patch: { message: { tools: ['bash'] } } },
+      /"message\.tools" must be a plain object/,
+    );
     expectMutationRejection(
       { event: 'chat.message', output: {}, patch: { message: { tools: { bash: 'yes' } } } },
       /"message\.tools\.bash" must be a boolean/,
@@ -156,7 +162,10 @@ describe('mutation-appliers (command.execute.before, tool.definition, tool.execu
   test('tool.definition validates field types', () => {
     expectMutationRejection({ event: 'tool.definition', output: {}, patch: { description: true } }, /"description" must be a string/);
     expectMutationRejection({ event: 'tool.definition', output: {}, patch: { parameters: 'schema' } }, /"parameters" must be a plain object/);
-    expectMutationRejection({ event: 'tool.definition', output: {}, patch: { schema: {} } }, /unsupported field "schema" in tool\.definition mutation/);
+    expectMutationRejection(
+      { event: 'tool.definition', output: {}, patch: { schema: {} } },
+      /unsupported field "schema" in tool\.definition mutation/,
+    );
   });
 
   test('tool.execute.before shallow-merges arguments without replacing the target object', () => {
@@ -173,7 +182,10 @@ describe('mutation-appliers (command.execute.before, tool.definition, tool.execu
 
   test('tool.execute.before validates the arguments patch shape', () => {
     expectMutationRejection({ event: 'tool.execute.before', output: {}, patch: { args: 'flat' } }, /"args" must be a plain object/);
-    expectMutationRejection({ event: 'tool.execute.before', output: {}, patch: { argv: {} } }, /unsupported field "argv" in tool\.execute\.before mutation/);
+    expectMutationRejection(
+      { event: 'tool.execute.before', output: {}, patch: { argv: {} } },
+      /unsupported field "argv" in tool\.execute\.before mutation/,
+    );
   });
 });
 

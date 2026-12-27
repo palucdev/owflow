@@ -182,13 +182,15 @@ export class HookRunOperations {
     });
   }
 
-  recordCircuitOutcome(result: HookProcessResult): void {
+  // The effective ok follows the mutation protocol: a rejected envelope demotes
+  // an exit-0 run to a failure for the breaker just like for the escalation loop.
+  recordCircuitOutcome(result: HookProcessResult, isOk?: boolean): void {
     const invocation = {
       event: this.event,
       scriptPath: this.scriptPath,
       sessionID: this.sessionID,
     };
-    if (result.isOk) {
+    if (isOk ?? result.isOk) {
       this.breaker.recordSuccess(invocation);
       return;
     }

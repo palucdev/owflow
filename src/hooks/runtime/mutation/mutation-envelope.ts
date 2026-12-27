@@ -7,14 +7,11 @@ export class MutationProtocolError extends Error {
   }
 }
 
-export type ParsedMutation =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'mutation'; readonly envelope: OwflowMutationEnvelope };
+export type ParsedMutation = { readonly kind: 'none' } | { readonly kind: 'mutation'; readonly envelope: OwflowMutationEnvelope };
 
 const ENVELOPE_FIELD_NAMES = new Set<string>(['$owflow', 'mutate', 'hint', 'reason']);
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const parseProtocolCandidate = (rawStdout: string): Record<string, unknown> | undefined => {
   const trimmed = rawStdout.trim();
