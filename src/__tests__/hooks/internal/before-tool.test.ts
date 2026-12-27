@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test';
-import { guardAgainstDestructiveActions } from '../../../hooks/internal/before-tool.js';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { guardAgainstDestructiveActions, type GuardContext } from '../../../hooks/internal/before-tool.js';
+import { HookFailureTracker } from '../../../hooks/runtime/hook-failure-tracker.js';
 
 const defaultInput = {
   tool: 'bash',
@@ -64,6 +65,113 @@ describe('guardAgainstDestructiveActions (allowed commands)', () => {
       const map = new Map<string, string>([['session-1', agentName]]);
       await expect(guardAgainstDestructiveActions(defaultInput, output, map)).resolves.toBeUndefined();
     }
+  });
+});
+
+interface GuardHarness {
+  readonly tracker: HookFailureTracker;
+  readonly endedSessions: string[];
+}
+
+const createGuardHarness = (): GuardHarness => ({ tracker: new HookFailureTracker(), endedSessions: [] });
+
+const guardContext = (harness: GuardHarness, options?: { command?: string; sessionID?: string; agentName?: string }): GuardContext => {
+  const sessionID = options?.sessionID ?? 'session-1';
+  return {
+    input: { tool: 'bash', sessionID },
+    output: { args: { command: options?.command ?? 'git reset --hard' } },
+    agentBySessionMap: new Map<string, string>([[sessionID, options?.agentName ?? 'main']]),
+    failureTracker: harness.tracker,
+    endSession: (sessionID_) => {
+      harness.endedSessions.push(sessionID_);
+    },
+  };
+};
+
+describe('guardAgainstDestructiveActions (escalation)', () => {
+  let harness: GuardHarness;
+
+  beforeEach(() => {
+    harness = createGuardHarness();
+  });
+
+  test('should hint on attempts 1-2, then abort the session on attempt 3', async () => {
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow(
+      'Blocked: destructive command not permitted for agent "main" (attempt 1/3). Hint: Destructive commands like git reset --hard, git stash, and rm -rf are prohibited. Inspect files or ask the user instead.',
+    );
+    expect(harness.endedSessions).toEqual([]);
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow(
+      'Blocked: destructive command not permitted for agent "main" (attempt 2/3). Hint: Destructive commands like git reset --hard, git stash, and rm -rf are prohibited. Inspect files or ask the user instead.',
+    );
+    expect(harness.endedSessions).toEqual([]);
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow(
+      'Blocked: destructive command attempted 3 times for agent "main". CRITICAL: Halting conversation to prevent repository corruption. Hint: Ask the user for manual intervention.',
+    );
+    expect(harness.endedSessions).toEqual(['session-1']);
+  });
+
+  test('should reset the guard counter after a safe bash command', async () => {
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 1/3)');
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 2/3)');
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness, { command: 'git status' }))).resolves.toBeUndefined();
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 1/3)');
+    expect(harness.endedSessions).toEqual([]);
+  });
+});
+
+describe('guardAgainstDestructiveActions (escalation isolation)', () => {
+  let harness: GuardHarness;
+
+  beforeEach(() => {
+    harness = createGuardHarness();
+  });
+
+  test('should keep guard counters isolated per session', async () => {
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 1/3)');
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 2/3)');
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness, { sessionID: 'session-2' }))).rejects.toThrow(
+      'Blocked: destructive command not permitted for agent "main" (attempt 1/3)',
+    );
+    expect(harness.endedSessions).toEqual([]);
+  });
+
+  test('should not reset the guard counter when a chat.message turn clears the wrapper tracker', async () => {
+    // A chat.message turn clears the WRAPPER's persistent tracker (Slice 4);
+    // the guard owns a dedicated instance, so its budget survives user turns.
+    const wrapperTracker = new HookFailureTracker();
+    wrapperTracker.recordFailure({ event: 'tool.execute.before', checkKey: 'tool-execute-after', sessionID: 'session-1' });
+    wrapperTracker.clearSession('session-1');
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 1/3)');
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 2/3)');
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow(
+      'Blocked: destructive command attempted 3 times for agent "main". CRITICAL: Halting conversation to prevent repository corruption.',
+    );
+    expect(harness.endedSessions).toEqual(['session-1']);
+  });
+
+  test('should leave the guard counter untouched for whitelisted agents and non-bash tools', async () => {
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 1/3)');
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('(attempt 2/3)');
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness, { agentName: 'task-group-implementer' }))).resolves.toBeUndefined();
+    const nonBashContext: GuardContext = { ...guardContext(harness), input: { tool: 'write_file', sessionID: 'session-1' } };
+    await expect(guardAgainstDestructiveActions(nonBashContext)).resolves.toBeUndefined();
+
+    await expect(guardAgainstDestructiveActions(guardContext(harness))).rejects.toThrow('attempted 3 times');
+    expect(harness.endedSessions).toEqual(['session-1']);
+  });
+
+  test('should block every destructive command as attempt 1 when no tracker is provided', async () => {
+    const map = new Map<string, string>();
+    await expect(guardAgainstDestructiveActions(defaultInput, { args: { command: 'git stash' } }, map)).rejects.toThrow('(attempt 1/3)');
+    await expect(guardAgainstDestructiveActions(defaultInput, { args: { command: 'rm -rf dist' } }, map)).rejects.toThrow('(attempt 1/3)');
   });
 });
 

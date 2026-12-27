@@ -9,6 +9,7 @@ import { verify_template } from './tools/verify-template.js';
 import { fork_task } from './tools/fork-task.js';
 import { rereadOrchestratorState } from './hooks/internal/session-compaction.js';
 import { guardAgainstDestructiveActions } from './hooks/internal/before-tool.js';
+import { HookFailureTracker } from './hooks/runtime/failure-policy.js';
 import { configureSkills } from './configuration/skills-config.js';
 import { configureCommands } from './configuration/commands-config.js';
 import { configureAgents } from './configuration/agents-config.js';
@@ -42,7 +43,7 @@ const createEndSession =
   };
 
 interface WrapperCreationOptions {
-  readonly client: PluginInput['client'];
+  readonly endSession: (sessionID: string) => Promise<void>;
   readonly directory: string;
   readonly config: EnvironmentConfig;
 }
@@ -54,7 +55,7 @@ const createHooksWrapper = (options: WrapperCreationOptions): HooksWrapper | und
   }
 
   try {
-    return new HooksWrapper(options.directory, { endSession: createEndSession(options.client) });
+    return new HooksWrapper(options.directory, { endSession: options.endSession });
   } catch (error) {
     writeHookCrashLog({ workspace: options.directory, source: 'startup_digest_failed', error });
     console.error(`[owflow] ERROR: user hooks failed to load (${formatErrorMessage(error)}).`);
@@ -141,11 +142,22 @@ const createChatMessageHook =
 
 const isBlockedError = (error: unknown): boolean => error instanceof Error && error.message.startsWith('Blocked:');
 
+interface GuardedToolExecuteBeforeOptions extends AgentTrackingOptions {
+  readonly guardFailureTracker: HookFailureTracker;
+  readonly guardEndSession: (sessionID: string) => Promise<void>;
+}
+
 const createToolExecuteBeforeHook =
-  (options: AgentTrackingOptions): ToolExecuteBeforeHook =>
+  (options: GuardedToolExecuteBeforeOptions): ToolExecuteBeforeHook =>
   async (input, output) => {
     try {
-      await guardAgainstDestructiveActions(input, output, options.agentBySession);
+      await guardAgainstDestructiveActions({
+        input,
+        output,
+        agentBySessionMap: options.agentBySession,
+        failureTracker: options.guardFailureTracker,
+        endSession: options.guardEndSession,
+      });
       if (options.wrapper !== undefined) {
         await options.wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input, output });
       }
@@ -176,8 +188,15 @@ const createDisposeHook =
 
 const OwflowPlugin: Plugin = async ({ client, directory }) => {
   const config = createDefaultEnvironmentConfig();
-  const wrapper = createHooksWrapper({ client, directory, config });
+  const endSession = createEndSession(client);
+  const wrapper = createHooksWrapper({ endSession, directory, config });
   const agentBySession = new Map<string, string>();
+  // The destructive guard owns a dedicated in-memory tracker: it is never the
+  // wrapper's persistent tracker, so the escalation budget stays fixed at 3
+  // attempts — immune to chat.message resets and hooks.json retry overrides —
+  // and guard escalation works even when user hooks are disabled and no
+  // wrapper exists.
+  const guardFailureTracker = new HookFailureTracker();
 
   const hooks: Hooks = {
     tool: {
@@ -187,7 +206,12 @@ const OwflowPlugin: Plugin = async ({ client, directory }) => {
     [HookEventName.Config]: createConfigHook({ wrapper, snapshot: snapshotFromWrapper(wrapper) }),
     [HookEventName.ExperimentalSessionCompacting]: createSessionCompactionHook({ directory, wrapper }),
     [HookEventName.ChatMessage]: createChatMessageHook({ wrapper, agentBySession }),
-    [HookEventName.ToolExecuteBefore]: createToolExecuteBeforeHook({ wrapper, agentBySession }),
+    [HookEventName.ToolExecuteBefore]: createToolExecuteBeforeHook({
+      wrapper,
+      agentBySession,
+      guardFailureTracker,
+      guardEndSession: endSession,
+    }),
   };
 
   if (wrapper === undefined) return hooks;
