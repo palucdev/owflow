@@ -115,14 +115,18 @@ describe('tool-execute-before.js (stateless payload contract)', () => {
   test('blocks config modification echoing the payload attempt label', async () => {
     const blocked = await spawnScript({
       script: BEFORE_SCRIPT,
-      stdin: buildPayload({ tool: 'edit', args: { filePath: 'eslint.config.mjs' } }, { attempt: SECOND_SOFT_ATTEMPT, maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+      stdin: buildPayload(
+        { tool: 'edit', args: { filePath: 'eslint.config.mjs' } },
+        { attempt: SECOND_SOFT_ATTEMPT, maxAttempts: DEFAULT_MAX_ATTEMPTS },
+      ),
     });
     expect(blocked.exitCode).toBe(1);
     expect(JSON.parse(blocked.stdout)).toEqual({
       decision: 'block',
       attempt: SECOND_SOFT_ATTEMPT,
       maxAttempts: DEFAULT_MAX_ATTEMPTS,
-      reason: 'Modifying eslint.config.mjs is forbidden (attempt 2/3). Hint: If you believe a rule makes your task impossible, report this to the user and explain why.',
+      reason:
+        'Modifying eslint.config.mjs is forbidden (attempt 2/3). Hint: If you believe a rule makes your task impossible, report this to the user and explain why.',
     });
 
     const command = await spawnScript({
@@ -143,33 +147,48 @@ describe('tool-execute-before.js (stateless payload contract)', () => {
 });
 
 describe('tool-execute-after.js (stateless payload contract)', () => {
-  test('prints the verification report with the payload attempt label on violations', async () => {
-    const report = await spawnScript({
-      script: AFTER_SCRIPT,
-      cwd: WORKSPACE_ROOT,
-      stdin: buildPayload({ tool: 'write', args: { filePath: LINTING_TARGET } }, { attempt: SECOND_SOFT_ATTEMPT, maxAttempts: DEFAULT_MAX_ATTEMPTS }),
-    });
-    expect(report.exitCode).toBe(1);
-    expect(report.stdout.split('\n', 1)[0]).toBe('[ESLint Verification (Attempt 2/3)]:');
-    expect(report.stdout).toContain('no-var');
-    expect(report.stdout).toContain('Hint: Fix the linting violations above in lint-target.cjs to adhere to project standards.');
-    expectNoScriptStateFiles();
-  }, ESLINT_TEST_TIMEOUT_MS);
+  test(
+    'prints the verification report with the payload attempt label on violations',
+    async () => {
+      const report = await spawnScript({
+        script: AFTER_SCRIPT,
+        cwd: WORKSPACE_ROOT,
+        stdin: buildPayload(
+          { tool: 'write', args: { filePath: LINTING_TARGET } },
+          { attempt: SECOND_SOFT_ATTEMPT, maxAttempts: DEFAULT_MAX_ATTEMPTS },
+        ),
+      });
+      expect(report.exitCode).toBe(1);
+      expect(report.stdout.split('\n', 1)[0]).toBe('[ESLint Verification (Attempt 2/3)]:');
+      expect(report.stdout).toContain('no-var');
+      expect(report.stdout).toContain('Hint: Fix the linting violations above in lint-target.cjs to adhere to project standards.');
+      expectNoScriptStateFiles();
+    },
+    ESLINT_TEST_TIMEOUT_MS,
+  );
 
-  test('exits 0 silently for clean and ineligible targets', async () => {
-    const clean = await spawnScript({
-      script: AFTER_SCRIPT,
-      cwd: WORKSPACE_ROOT,
-      stdin: buildPayload({ args: { filePath: CLEAN_TARGET } }, { attempt: 1, maxAttempts: DEFAULT_MAX_ATTEMPTS }),
-    });
-    expect(clean.exitCode).toBe(0);
-    expect(clean.stdout).toBe('');
+  test(
+    'exits 0 silently for clean and ineligible targets',
+    async () => {
+      const clean = await spawnScript({
+        script: AFTER_SCRIPT,
+        cwd: WORKSPACE_ROOT,
+        stdin: buildPayload({ args: { filePath: CLEAN_TARGET } }, { attempt: 1, maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+      });
+      expect(clean.exitCode).toBe(0);
+      expect(clean.stdout).toBe('');
 
-    const ineligible = await spawnScript({ script: AFTER_SCRIPT, cwd: WORKSPACE_ROOT, stdin: buildPayload({ args: { filePath: INELIGIBLE_TARGET } }) });
-    expect(ineligible.exitCode).toBe(0);
-    expect(ineligible.stdout).toBe('');
-    expectNoScriptStateFiles();
-  }, ESLINT_TEST_TIMEOUT_MS);
+      const ineligible = await spawnScript({
+        script: AFTER_SCRIPT,
+        cwd: WORKSPACE_ROOT,
+        stdin: buildPayload({ args: { filePath: INELIGIBLE_TARGET } }),
+      });
+      expect(ineligible.exitCode).toBe(0);
+      expect(ineligible.stdout).toBe('');
+      expectNoScriptStateFiles();
+    },
+    ESLINT_TEST_TIMEOUT_MS,
+  );
 });
 
 describe('repo hook scripts through the dispatcher (guard escalation loop)', () => {
@@ -201,43 +220,47 @@ describe('repo hook scripts through the dispatcher (guard escalation loop)', () 
 });
 
 describe('repo hook scripts through the dispatcher (lint escalation loop)', () => {
-  test('lint script: soft bridges, final-attempt abort, chat.message re-arm', async () => {
-    const harness = makeWrapper('lint-e2e');
-    const sessionID = 'ses_lint_scripts';
-    // The pre-run pause keeps consecutive failures outside the circuit
-    // breaker's rapid-failure window, mirroring real agent turnaround.
-    const run = async (toolOutput: Record<string, unknown>): Promise<void> => {
-      await Bun.sleep(ESCALATION_GAP_MS);
-      await harness.wrapper.runHook({
-        event: HookEventName.ToolExecuteAfter,
-        input: { sessionID, tool: 'write', args: { filePath: LINTING_TARGET } },
-        output: toolOutput,
-      });
-    };
+  test(
+    'lint script: soft bridges, final-attempt abort, chat.message re-arm',
+    async () => {
+      const harness = makeWrapper('lint-e2e');
+      const sessionID = 'ses_lint_scripts';
+      // The pre-run pause keeps consecutive failures outside the circuit
+      // breaker's rapid-failure window, mirroring real agent turnaround.
+      const run = async (toolOutput: Record<string, unknown>): Promise<void> => {
+        await Bun.sleep(ESCALATION_GAP_MS);
+        await harness.wrapper.runHook({
+          event: HookEventName.ToolExecuteAfter,
+          input: { sessionID, tool: 'write', args: { filePath: LINTING_TARGET } },
+          output: toolOutput,
+        });
+      };
 
-    const first: Record<string, unknown> = { output: 'Tool executed' };
-    await run(first);
-    expectBridgedEslintReport(first, 1);
-    expect(harness.ended).toEqual([]);
+      const first: Record<string, unknown> = { output: 'Tool executed' };
+      await run(first);
+      expectBridgedEslintReport(first, 1);
+      expect(harness.ended).toEqual([]);
 
-    const second: Record<string, unknown> = { output: 'Tool executed again' };
-    await run(second);
-    expectBridgedEslintReport(second, SECOND_SOFT_ATTEMPT);
+      const second: Record<string, unknown> = { output: 'Tool executed again' };
+      await run(second);
+      expectBridgedEslintReport(second, SECOND_SOFT_ATTEMPT);
 
-    await expect(run({ output: 'Tool executed third time' })).rejects.toThrow(
-      'CRITICAL: [ESLint Verification (Attempt 3/3)]: failed 3 times. Halting conversation.',
-    );
-    expect(harness.ended).toEqual([sessionID]);
+      await expect(run({ output: 'Tool executed third time' })).rejects.toThrow(
+        'CRITICAL: [ESLint Verification (Attempt 3/3)]: failed 3 times. Halting conversation.',
+      );
+      expect(harness.ended).toEqual([sessionID]);
 
-    // One user instruction re-arms the whole escalation loop.
-    await harness.wrapper.runHook({ event: HookEventName.ChatMessage, input: { sessionID }, output: {} });
-    const reArmed: Record<string, unknown> = { output: 'Tool executed after user message' };
-    await run(reArmed);
-    expectBridgedEslintReport(reArmed, 1);
-    expect(harness.ended).toEqual([sessionID]);
-    harness.wrapper.dispose();
-    expectNoScriptStateFiles();
-  }, ESLINT_TEST_TIMEOUT_MS);
+      // One user instruction re-arms the whole escalation loop.
+      await harness.wrapper.runHook({ event: HookEventName.ChatMessage, input: { sessionID }, output: {} });
+      const reArmed: Record<string, unknown> = { output: 'Tool executed after user message' };
+      await run(reArmed);
+      expectBridgedEslintReport(reArmed, 1);
+      expect(harness.ended).toEqual([sessionID]);
+      harness.wrapper.dispose();
+      expectNoScriptStateFiles();
+    },
+    ESLINT_TEST_TIMEOUT_MS,
+  );
 });
 
 interface WrapperHarness {
