@@ -1,44 +1,20 @@
 #!/usr/bin/env bun
 // Post-execution hook (tool.execute.after): lints a modified source file with
-// ESLint via a 3-attempt feedback loop. Attempts 1-2 print the report and exit
-// 0; attempt 3 reports CRITICAL and exits 1 for human intervention. Retry
-// counts per session live in /tmp/owflow-lint-state-<session>.json.
+// ESLint. Stateless payload contract: the attempt budget is plugin-owned —
+// the owflow block of the stdin payload carries { attempt, maxAttempts }.
+// On violations the script prints an [ESLint Verification (Attempt N/M)]
+// report and exits 1; the dispatcher classifies soft vs hard per the
+// configured retry budget. A clean lint exits 0 so the dispatcher's success
+// recording re-arms the budget. No state is written anywhere.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const MAX_ATTEMPTS = 3;
-const DEFAULT_SESSION_ID = 'default';
-const CRITICAL_ATTEMPT_MESSAGE = 'CRITICAL: File has failed linting 3 times. STOP. Report to user.';
+const DEFAULT_ATTEMPT = 1;
+const DEFAULT_MAX_ATTEMPTS = 3;
 const SUPPORTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const IGNORED_PATH_SEGMENTS = ['/node_modules/', '/dist/', '/.owflow/', '/.git/', '/scripts/'];
-
-const resolveSessionId = (data) => {
-  const sessionId = data.session?.sessionID || data.context?.sessionID || data.sessionID || DEFAULT_SESSION_ID;
-  return String(sessionId).replaceAll(/[^a-zA-Z0-9_-]/g, '_');
-};
-
-const resolveStatePath = (data) => `/tmp/owflow-lint-state-${resolveSessionId(data)}.json`;
-
-const loadState = (statePath) => {
-  if (!fs.existsSync(statePath)) {
-    return {};
-  }
-  try {
-    return JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  } catch {
-    return {};
-  }
-};
-
-const saveState = (statePath, state) => {
-  try {
-    fs.writeFileSync(statePath, JSON.stringify(state));
-  } catch {
-    // Non-fatal: lost state only weakens the retry counter.
-  }
-};
 
 const parseInputData = (raw) => {
   if (!raw || raw.trim().length === 0) {
@@ -49,6 +25,15 @@ const parseInputData = (raw) => {
   } catch {
     return {};
   }
+};
+
+// The dispatcher injects the plugin-owned attempt context per hook entry;
+// standalone invocations without an owflow block fall back to attempt 1/3.
+const resolveOwflowAttempt = (data) => {
+  const owflow = data?.owflow;
+  const attempt = Number.isSafeInteger(owflow?.attempt) && owflow.attempt > 0 ? owflow.attempt : DEFAULT_ATTEMPT;
+  const maxAttempts = Number.isSafeInteger(owflow?.maxAttempts) && owflow.maxAttempts > 0 ? owflow.maxAttempts : DEFAULT_MAX_ATTEMPTS;
+  return { attempt, maxAttempts };
 };
 
 const resolveInvocation = () => {
@@ -101,26 +86,16 @@ const runEslintOnFile = (repositoryRoot, canonicalPath) => {
   return { status: result.status, output };
 };
 
-const clearFailureAttempt = ({ statePath, state, canonicalPath }) => {
-  if (!Object.hasOwn(state, canonicalPath)) {
-    return;
-  }
-  const remainingState = Object.fromEntries(Object.entries(state).filter(([key]) => key !== canonicalPath));
-  saveState(statePath, remainingState);
-};
-
-const handleLintResult = (lintContext, eslintResult) => {
+const handleLintResult = (lintContext) => {
+  const { canonicalPath, eslintResult, owflow } = lintContext;
   if (eslintResult.status === 0) {
-    clearFailureAttempt(lintContext);
     process.exit(0);
   }
-  const attempt = (lintContext.state[lintContext.canonicalPath] || 0) + 1;
-  saveState(lintContext.statePath, { ...lintContext.state, [lintContext.canonicalPath]: attempt });
-  if (attempt < MAX_ATTEMPTS) {
-    console.log(`Linting failed. Please fix these errors:\n${eslintResult.output}`);
-    process.exit(0);
-  }
-  console.error(CRITICAL_ATTEMPT_MESSAGE);
+  console.log(
+    `[ESLint Verification (Attempt ${owflow.attempt}/${owflow.maxAttempts})]:\n` +
+      `${eslintResult.output}\n\n` +
+      `Hint: Fix the linting violations above in ${path.basename(canonicalPath)} to adhere to project standards.`,
+  );
   process.exit(1);
 };
 
@@ -135,9 +110,11 @@ const main = () => {
   if (!isEligibleSourceFile(canonicalPath)) {
     process.exit(0);
   }
-  const statePath = resolveStatePath(data);
-  const lintContext = { statePath, state: loadState(statePath), canonicalPath };
-  handleLintResult(lintContext, runEslintOnFile(process.cwd(), canonicalPath));
+  handleLintResult({
+    canonicalPath,
+    owflow: resolveOwflowAttempt(data),
+    eslintResult: runEslintOnFile(process.cwd(), canonicalPath),
+  });
 };
 
 main();
