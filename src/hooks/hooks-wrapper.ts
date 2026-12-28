@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { Hooks } from '@opencode-ai/plugin';
 import {
   HookEventName,
+  HostEventName,
   toHookEventName,
   type EventName,
   type HookRegistryEntry,
@@ -24,6 +25,7 @@ import { createEventRunSerializer } from './wrapper/event-run-serializer.js';
 import {
   buildStdinPayload as composeStdinPayload,
   eventTypeFrom,
+  sessionDeletedSessionID,
   sessionIDFrom,
   toOutputRecord,
   type StdinPayloadOptions,
@@ -96,6 +98,21 @@ class HooksWrapper {
       await this.runHook({ event: options.event, input: options.input });
     } catch (error) {
       writeHookCrashLog({ workspace: this.directory, source: options.crashSource, error });
+    }
+  };
+
+  // Slice 13: deleting a session removes its failure-state file and counters —
+  // dispatcher bookkeeping outside the run serializer, so in-flight dedup and
+  // the circuit breaker never suppress it (clearSession is idempotent).
+  private cleanupDeletedSessionState = (input: unknown): void => {
+    try {
+      if (eventTypeFrom(input) !== HostEventName.SessionDeleted) return;
+      const sessionID = sessionDeletedSessionID(input);
+      if (sessionID !== undefined) {
+        this.failureTracker.clearSession(sessionID);
+      }
+    } catch (error) {
+      writeHookCrashLog({ workspace: this.directory, source: 'session_deleted_cleanup', error });
     }
   };
 
@@ -179,6 +196,7 @@ class HooksWrapper {
     return {
       ...handlers,
       [HookEventName.Event]: async (input: unknown) => {
+        this.cleanupDeletedSessionState(input);
         const hookEventName = toHookEventName(eventTypeFrom(input));
         if (hookEventName && !eventSerializer.has(hookEventName)) {
           await eventSerializer.run(hookEventName, async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildStdinPayload, eventTypeFrom, sessionIDFrom, toOutputRecord } from '../../../hooks/wrapper/payload-builder.js';
+import { buildStdinPayload, eventTypeFrom, sessionDeletedSessionID, sessionIDFrom, toOutputRecord } from '../../../hooks/wrapper/payload-builder.js';
 import { HookEventName, HostEventName } from '../../../types/hook-types.js';
 
 const NULL_VALUE: null = JSON.parse('null');
@@ -70,5 +70,37 @@ describe('payload-builder (option and envelope resolution)', () => {
     expect(eventTypeFrom({ event: 'not-an-envelope' })).toBeUndefined();
     expect(eventTypeFrom({})).toBeUndefined();
     expect(eventTypeFrom(NULL_VALUE)).toBeUndefined();
+  });
+});
+
+describe('payload-builder (session.deleted extractor)', () => {
+  test('sessionDeletedSessionID resolves the deleted session from properties.info.id', () => {
+    const envelope = { event: { type: HostEventName.SessionDeleted, properties: { info: { id: 'ses_del_1' } } } };
+    expect(sessionDeletedSessionID(envelope)).toBe('ses_del_1');
+  });
+
+  test('sessionDeletedSessionID falls back to properties.info.sessionID and prefers info.id', () => {
+    const fallback = { event: { type: HostEventName.SessionDeleted, properties: { info: { sessionID: 'ses_fallback' } } } };
+    expect(sessionDeletedSessionID(fallback)).toBe('ses_fallback');
+    const both = { event: { type: HostEventName.SessionDeleted, properties: { info: { id: 'ses_primary', sessionID: 'ses_secondary' } } } };
+    expect(sessionDeletedSessionID(both)).toBe('ses_primary');
+  });
+
+  test('sessionDeletedSessionID returns undefined for other events, malformed envelopes, and plain tool payloads', () => {
+    const otherEvent = { event: { type: HostEventName.SessionIdle, properties: { info: { id: 'ses_other' } } } };
+    expect(sessionDeletedSessionID(otherEvent)).toBeUndefined();
+    expect(sessionDeletedSessionID({ event: { type: HostEventName.SessionDeleted } })).toBeUndefined();
+    expect(sessionDeletedSessionID({ event: { type: HostEventName.SessionDeleted, properties: {} } })).toBeUndefined();
+    expect(sessionDeletedSessionID({ event: { type: HostEventName.SessionDeleted, properties: { info: { id: '' } } } })).toBeUndefined();
+    expect(sessionDeletedSessionID({})).toBeUndefined();
+    expect(sessionDeletedSessionID(NULL_VALUE)).toBeUndefined();
+    expect(sessionDeletedSessionID(undefined)).toBeUndefined();
+    expect(sessionDeletedSessionID({ tool: 'bash', sessionID: 'ses_tool' })).toBeUndefined();
+  });
+
+  test('sessionIDFrom stays unchanged and cannot resolve the session.deleted info.id envelope', () => {
+    const deletedEnvelope = { event: { type: HostEventName.SessionDeleted, properties: { info: { id: 'ses_only_id' } } } };
+    expect(sessionIDFrom(deletedEnvelope)).toBeUndefined();
+    expect(sessionIDFrom({ event: { type: HostEventName.SessionDeleted, properties: { info: { sessionID: 'ses_info' } } } })).toBe('ses_info');
   });
 });
