@@ -325,32 +325,16 @@ Host events are emitted on OpenCode's event bus and routed through the `event` h
 
 ### Tool Hook Failure Escalation
 
-`tool.execute.before` and `tool.execute.after` are the only user hooks with a soft-retry budget. Instead of aborting the session on the first failure, owflow counts failures per `(event, script, session)` and delivers descriptive, actionable hints into the agent's context so it can self-correct; escalation to a hard session abort happens only when the budget is exhausted or a `CRITICAL:` signal is present.
+`tool.execute.before` and `tool.execute.after` are the only user hooks with a soft-retry budget. Instead of aborting the session on the first failure, owflow counts failures per `(event, script, session)` and delivers descriptive, actionable hints into the agent's context so it can self-correct; escalation to a hard session abort (`client.session.abort`, 2s per-session cooldown) happens only when the budget is exhausted or a `CRITICAL:` signal is present. A clean run re-arms the budget, and **every user instruction (`chat.message` turn) resets all of the session's tool-hook counters and last hints** — even when no `chat-message` script exists.
 
-- **Budget**: `maxAttempts = retries + 1` — by default `retries = 2`, i.e. **3 total attempts** (identical to the fixed 3-attempt behavior when no `hooks.json` exists). A clean run re-arms the budget; **every user instruction (`chat.message` turn) resets all of the session's tool-hook counters and last hints** — even when no `chat-message` script exists.
-- **Soft `tool.execute.before` failure** (attempt N < M): the tool call is rejected with `Blocked: <reason> (attempt N/M). Hint: <hint>` — the session stays alive and the agent sees the error.
-- **Soft `tool.execute.after` failure** (attempt N < M): the run continues — `[Post-Tool Check Failed (attempt N/M)]:\n<reason>\nHint: Fix the reported issues to keep code quality standards.` is appended to the tool output, and the remaining hooks still run.
-- **Hard failure** (attempt N = M, or `CRITICAL:` on any attempt): the session is aborted (`client.session.abort`, 2s per-session cooldown) and the agent-facing error is `Blocked: CRITICAL: <reason> failed N times. Halting conversation. Hint: <hint>`.
+- **Soft `tool.execute.before` failure** (attempt N < M): the tool call is rejected with `Blocked: <reason> (attempt N/M). Hint: <hint>` — the session stays alive.
+- **Soft `tool.execute.after` failure** (attempt N < M): the run continues — the `[Post-Tool Check Failed (attempt N/M)]` block is appended to the tool output and the remaining hooks still run.
 - **`CRITICAL:` hard stop**: a case-exact `CRITICAL:` marker in a hook's stdout, stderr, or JSON `reason` field bypasses the grace period and aborts on attempt 1 — use it for conditions that must stop the conversation immediately:
 
 ```bash
 echo "CRITICAL: credentials leaked into the repository. Halting conversation." >&2
 exit 1
 ```
-
-- **Script-facing contract**: the stdin payload's `owflow` block carries `{ attempt, maxAttempts, lastHint? }` (the hint text from the previous failed attempt, omitted on the first) — scripts number their reports from it and keep no state of their own. `lastHint` lets a script escalate its message wording across attempts.
-- **Everything else is unchanged**: non-tool gate hooks (e.g. `shell.env`, `command.execute.before`, `chat.*`, `config`, `dispose`) still fail closed on the first failure; reactive host events still record failures without aborting; missing interpreters, spawn failures, and circuit-breaker trips stay hard.
-
-**Soft vs hard failure matrix** (tool events, budget M):
-
-| Scenario | Classification | Session | Agent sees |
-| -------- | -------------- | ------- | ---------- |
-| `tool.execute.after` fails, attempt < M, no `CRITICAL:` | Soft | Alive | `[Post-Tool Check Failed (attempt N/M)]` block appended to the tool output |
-| `tool.execute.before` fails, attempt < M, no `CRITICAL:` | Soft | Alive | `Blocked: <reason> (attempt N/M). Hint: ...` (tool call rejected) |
-| Either tool hook fails, attempt = M | Hard | Aborted | `Blocked: CRITICAL: <reason> failed M times. Halting conversation. Hint: ...` |
-| `CRITICAL:` in stdout/stderr/JSON `reason` on any attempt | Hard | Aborted | `Blocked: CRITICAL: ... Halting conversation. Hint: ...` (attempt 1) |
-| Clean run (exit 0) | Reset | Alive | Normal output; counter re-armed |
-| New user instruction (`chat.message`) | Reset | Alive | All session tool-hook counters + last hints cleared |
 
 **Retry configuration** (`.owflow/hooks/hooks.json`):
 
@@ -363,24 +347,17 @@ exit 1
 }
 ```
 
-- Value = soft retries allowed; hard fail on attempt N+1 (`maxAttempts = N + 1`). Default `2` (3 total attempts); `0` = the first failure is hard (pre-escalation fail-closed for that event's user hooks).
-- Keys are limited to the two tool events; the built-in destructive-command guard is excluded (its budget is fixed at 3 attempts).
-- Strict validation (top-level `retries` object only, integer values `>= 0`, exact file name `hooks.json`): an invalid file fails the startup digest with the standard recovery hint — user hooks are bypassed until fixed while the built-in guard stays active. Remove the file to return to the defaults.
+Value = soft retries allowed; hard fail on attempt N+1 (`maxAttempts = N + 1`). Default `2` (3 total attempts); `0` = the first failure is hard. Keys are limited to the two tool events; strict validation — an invalid file fails the startup digest (user hooks bypassed until fixed, built-in guard stays active).
+
+The full contract — soft/hard failure matrix, the script-facing `owflow` payload field, `CRITICAL:` signaling matrix, session failure state, and non-tool fail-closed semantics — is the operator reference: [.owflow/docs/project/user-hooks.md](.owflow/docs/project/user-hooks.md).
 
 ### Post-Tool Hint Bridge
 
-A **successful** `tool.execute.after` hook's plain-text stdout does not just land in the runtime log: it is appended to the tool result as
-
-```
-[Post-Tool Hint]:
-<stdout>
-```
-
-so feedback (lint summaries, verification notes, warnings) reaches the agent's context without interrupting the turn. Empty stdout is a no-op; a mutation envelope (below) takes over the output patch and suppresses the plain hint; a failing post-tool run produces the `[Post-Tool Check Failed (attempt N/M)]` block instead.
+A **successful** `tool.execute.after` hook's plain-text stdout is appended to the tool result as `[Post-Tool Hint]:\n<stdout>` — feedback (lint summaries, verification notes, warnings) reaches the agent's context without interrupting the turn. Empty stdout is a no-op; a mutation envelope (below) takes over the output patch and suppresses the plain hint; a failing post-tool run produces the `[Post-Tool Check Failed (attempt N/M)]` block instead.
 
 ### Mutation Protocol
 
-8 stable mutable hooks can **patch their own output in place** by printing a single JSON envelope on stdout instead of plain text:
+8 stable mutable hooks (`chat.message`, `chat.params`, `chat.headers`, `command.execute.before`, `tool.definition`, `tool.execute.before`, `tool.execute.after`, `shell.env`) can **patch their own output in place** by printing a single JSON envelope on stdout instead of plain text:
 
 ```json
 {
@@ -390,34 +367,10 @@ so feedback (lint summaries, verification notes, warnings) reaches the agent's c
 }
 ```
 
-Envelope rules (strictly validated — an invalid envelope is a hook failure under the same soft-retry policy, reported as `invalid mutation payload: <detail>`):
-
-- `$owflow` must be exactly `1` (protocol version). Candidate detection requires trimmed stdout to start with `{`, parse as JSON, and contain `$owflow` — ordinary text or JSON without the marker is ignored, never an error.
-- `mutate` must be a plain object; unknown patch fields per event are rejected (`unsupported field "..." in <event> mutation`).
-- `hint` is required — a non-empty string. It becomes the agent-facing tag `[<hook-name>]: Hint: <text>` (hook name = script stem, e.g. `tool-execute-after`) attached to every applied mutation.
-- `reason` is optional (a string; used in failure reasons before the hint).
-- No unknown top-level fields.
-
-Semantics:
-
-- Envelopes are **accepted on success and soft failures**; on **hard failures** (final attempt or `CRITICAL:`) the envelope is ignored entirely.
-- Failure reason precedence: `stderr` → envelope `reason` → envelope `hint` → `hook failed`.
-- `CRITICAL:` inside `hint` is ordinary text — only stderr and the envelope `reason` field count as hard-stop signals for envelope runs.
-- On success the tag becomes the run's recorded reason; for `tool.execute.after` it is appended to the tool output (replacing the plain post-tool hint). On a soft `tool.execute.before` failure the merged `args` reach the tool call and the thrown `Blocked:` error carries `... [tool-execute-before]: Hint: <text>`.
+- `hint` is required and becomes the agent-facing tag `[<hook-name>]: Hint: <text>` (hook name = script stem) attached to every applied mutation.
+- Envelopes are **accepted on success and soft failures**; on **hard failures** (final attempt or `CRITICAL:`) the envelope is ignored entirely. `CRITICAL:` inside `hint` is ordinary text.
+- Strictly validated — an invalid envelope or unknown patch field is a hook failure under the same soft-retry policy, reported as `invalid mutation payload: <detail>`.
 - Print diagnostics to `stderr` (captured into the runtime logs) and keep stdout for the protocol.
-
-Supported mutable hooks and their `mutate` fields:
-
-| Event | Mutable fields | Semantics |
-| ----- | -------------- | --------- |
-| `chat.message` | `message` (`agent`, `model` {`providerID`,`modelID`}, `system`, `tools`), `parts` | Merge message fields (identity fields like `id`/`sessionID` are rejected); replace `parts` contents in place; the tag is appended as a trailing text part. |
-| `chat.params` | `temperature`, `topP`, `topK`, `maxOutputTokens`, `options` | Assign numbers (`null` unsets); shallow-merge `options`. |
-| `chat.headers` | `headers` | Shallow-merge a string record. |
-| `command.execute.before` | `parts` | Replace `parts` contents; tag appended as a part. |
-| `tool.definition` | `description`, `parameters` | Assign string `description`; replace the `parameters` object. |
-| `tool.execute.before` | `args` | Shallow-merge onto the existing args (the live tool call receives the patch). |
-| `tool.execute.after` | `title`, `output`, `metadata` | Assign strings `title`/`output`; shallow-merge `metadata`. |
-| `shell.env` | `env` | Shallow-merge a string record. |
 
 **Bash** (`.owflow/hooks/tool-execute-after.sh`) — append a verification note to the tool result:
 
@@ -433,24 +386,9 @@ file="$(jq -r '.context.args.filePath // .context.args.file_path // ""' <<<"$env
 printf '{"$owflow":1,"mutate":{"output":"verified: %s"},"hint":"checked %s after the edit"}' "$file" "$file"
 ```
 
-**PowerShell** (`.owflow/hooks/chat-params.ps1`) — cap the temperature for this turn:
-
-```powershell
-$ErrorActionPreference = "Stop"
-
-$envelope = [Console]::In.ReadToEnd() | ConvertFrom-Json
-
-# ... decide the override ...
-
-$payload = @{
-  '$owflow' = 1
-  mutate    = @{ temperature = 0.2 }
-  hint      = 'temperature capped for deterministic generation'
-}
-$payload | ConvertTo-Json -Compress | Write-Output
-```
-
 Exit `0` alongside the envelope; on a soft-retry failure (exit `1` with the envelope still printed) the mutation is applied as well, so the agent gets both the patch and the failure hint.
+
+The full contract — envelope rules, per-event mutable fields, failure-reason precedence, and protocol rules for script authors — is the operator reference: [.owflow/docs/project/user-hooks.md](.owflow/docs/project/user-hooks.md).
 
 ### Example hook in both formats
 

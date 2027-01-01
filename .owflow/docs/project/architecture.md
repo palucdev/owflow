@@ -238,8 +238,7 @@ One dispatch, end to end:
 | `src/hooks/wrapper/event-run-serializer.ts` | One in-flight run per event key — duplicate reactive triggers dropped, overlapping runs queued serially |
 | `src/hooks/wrapper/hook-run-executor.ts` | `executeHookRun` gate order and outcome handling; silent catch-all successes restore prior status; post-tool hint bridge on success |
 | `src/hooks/wrapper/run-outcome.ts` | Pre-recording outcome resolution: mutation-envelope parse, `canApplyMutation` gate (ok or soft failure), ok / soft / hard / protocol-error classification, failure-reason precedence (stderr → envelope reason → envelope hint → `hook failed`) |
-| `src/hooks/wrapper/tool-failure-escalation.ts` | The escalation loop for tool events: `maxAttempts` from `hooks-config.ts`, soft pre-tool `Blocked: ... (attempt N/M)` throws, soft post-tool `[Post-Tool Check Failed (attempt N/M)]` output blocks, hard `CRITICAL:` aborts, clean-run re-arm, and the per-entry `owflow` attempt context |
-| `src/hooks/wrapper/tool-output-bridge.ts` | Successful post-tool plain-stdout bridge (`[Post-Tool Hint]:` appended to the tool output; empty stdout no-op) |
+| `src/hooks/wrapper/tool-failure-escalation.ts` | The escalation loop for tool events: `maxAttempts` from `hooks-config.ts`, soft pre-tool `Blocked: ... (attempt N/M)` throws, soft post-tool `[Post-Tool Check Failed (attempt N/M)]` output blocks, hard `CRITICAL:` aborts, clean-run re-arm, the per-entry `owflow` attempt context, and the successful post-tool plain-stdout bridge (`bridgePostToolHint`: `[Post-Tool Hint]:` appended to the tool output; empty stdout no-op) |
 | `src/hooks/wrapper/run-operations.ts` | `HookRunOperations`: binds recorder/breaker/aborter/trackers per run; all status transitions and run-log appends |
 
 ### Process & Failure Posture
@@ -255,7 +254,7 @@ One dispatch, end to end:
 | `src/hooks/runtime/session-failure-state.ts` | Plugin-owned per-session failure state: `owflow-hook-state-<hash>-<sanitized-sessionID>.json` (versioned shape, lazy hydration, atomic `0o600` write-through, best-effort degradation, `clearSession` deletion on the `chat.message` reset, counter drain, and the host `session.deleted` cleanup) |
 | `src/hooks/runtime/disable-tracker.ts` | Session/global disable lookup with mtime/size-gated in-memory cache; corrupt or symlinked input fails toward running |
 | `src/hooks/runtime/disable-document.ts` | Version-pinned parse of the disable JSON (any deviation decodes to "nothing disabled") |
-| `src/hooks/runtime/mutation/` | Mutation protocol: `mutation-envelope.ts` (strict `$owflow: 1` parse/validation), `mutation-notice.ts` (mutable-event set + `[<hook>]: Hint: <text>` tag), `mutation-field-checks.ts` (shared validators), `mutation-appliers.ts` (8 per-event patch appliers) |
+| `src/hooks/runtime/mutation/` | Mutation protocol: `mutation-protocol.ts` (strict `$owflow: 1` envelope parse/validation, the mutable-event set, the `[<hook>]: Hint: <text>` tag, shared field validators), `mutation-appliers.ts` (8 per-event patch appliers) |
 | `src/hooks/hooks-config.ts` | `hooks.json` retry-configuration loader (default `2` soft retries; `0` = hard-fail; tool events only) and `resolveMaxAttempts` |
 
 ### Persistence Bridge (`/tmp/opencode-<uid>/`, workspace-hashed)
@@ -304,7 +303,6 @@ Structural connections between user hook execution (`src/hooks/`), the filesyste
 | - hook-run-executor.ts (run driver)   |   | - statusLabelFor() / colorForStatus() |
 | - run-outcome.ts (mutation+classify)  |   | - formatHookRunSummary/LogsMessage()  |
 | - tool-failure-escalation.ts (N/M)    |   |                                       |
-| - tool-output-bridge.ts (hint bridge) |   |                                       |
 | - event-run-serializer.ts (serialize) |   |                                       |
 | - run-operations.ts (run state)       |   |                                       |
 | - process-executor.ts (spawn & flags) |   |                                       |

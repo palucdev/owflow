@@ -10,8 +10,8 @@ owflow exposes OpenCode's lifecycle events to the host project as git-style scri
 - `src/hooks/hooks-persistence.ts` — status/log persistence
 - `src/hooks/hooks-log-reader.ts` — runtime log readers
 - `src/hooks/hooks-wrapper.ts` — subprocess execution and lifecycle dispatch, decomposed into:
-  - `src/hooks/wrapper/` — run orchestration (`payload-builder.ts`, `hook-run-executor.ts`, `run-outcome.ts`, `tool-failure-escalation.ts`, `tool-output-bridge.ts`, `event-run-serializer.ts`, `run-operations.ts`)
-  - `src/hooks/runtime/` — focused subsystems (`circuit-breaker.ts`, `critical-signal.ts`, `disable-document.ts`, `disable-tracker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `session-failure-state.ts`, `stream-reader.ts`), plus the mutation protocol under `runtime/mutation/` (`mutation-envelope.ts`, `mutation-notice.ts`, `mutation-field-checks.ts`, `mutation-appliers.ts`)
+  - `src/hooks/wrapper/` — run orchestration (`payload-builder.ts`, `hook-run-executor.ts`, `run-outcome.ts`, `tool-failure-escalation.ts`, `event-run-serializer.ts`, `run-operations.ts`)
+  - `src/hooks/runtime/` — focused subsystems (`circuit-breaker.ts`, `critical-signal.ts`, `disable-document.ts`, `disable-tracker.ts`, `process-executor.ts`, `status-recorder.ts`, `failure-policy.ts`, `hook-failure-tracker.ts`, `session-failure-state.ts`, `stream-reader.ts`), plus the mutation protocol under `runtime/mutation/` (`mutation-protocol.ts`, `mutation-appliers.ts`)
 - `src/tui.ts` → `src/tui/` — interactive surface (sidebar, dialogs, polling)
 
 This repository dogfoods the channel with three hook scripts of its own:
@@ -72,7 +72,7 @@ Soft outcomes for comparison: a **soft advisory hint** (`[Post-Tool Hint]:` on s
 
 ## Post-Tool Hint Bridge
 
-A successful `tool.execute.after` hook's non-empty plain-text stdout is appended to the tool result as `[Post-Tool Hint]:\n<stdout>` (`src/hooks/wrapper/tool-output-bridge.ts`) — feedback (lint summaries, verification notes, warnings) reaches the agent's context without interrupting the turn. Empty stdout is a no-op; non-string `output.output` is replaced, not crashed on. A mutation envelope takes over the output patch and suppresses the plain hint; a failing post-tool run produces the `[Post-Tool Check Failed (attempt N/M)]` block instead.
+A successful `tool.execute.after` hook's non-empty plain-text stdout is appended to the tool result as `[Post-Tool Hint]:\n<stdout>` (`bridgePostToolHint` in `src/hooks/wrapper/tool-failure-escalation.ts`) — feedback (lint summaries, verification notes, warnings) reaches the agent's context without interrupting the turn. Empty stdout is a no-op; non-string `output.output` is replaced, not crashed on. A mutation envelope takes over the output patch and suppresses the plain hint; a failing post-tool run produces the `[Post-Tool Check Failed (attempt N/M)]` block instead.
 
 ## Mutation Protocol
 
@@ -89,7 +89,7 @@ The 8 stable mutable events can patch their own output in place by printing a si
 
 Mutable events: `chat.message`, `chat.params`, `chat.headers`, `command.execute.before`, `tool.definition`, `tool.execute.before`, `tool.execute.after`, `shell.env`.
 
-### Envelope rules (strict validation, `mutation-envelope.ts`)
+### Envelope rules (strict validation, `mutation-protocol.ts`)
 
 - Candidate detection: trimmed stdout starts with `{`, parses as JSON, contains `$owflow`. Ordinary text, ordinary JSON, and broken JSON are ignored (`kind: 'none'`) — never an error.
 - `$owflow` must be exactly `1` (protocol version, `OWFLOW_MUTATION_VERSION`).
@@ -100,7 +100,7 @@ Mutable events: `chat.message`, `chat.params`, `chat.headers`, `command.execute.
 ### Protocol semantics (`run-outcome.ts`, `mutation-appliers.ts`)
 
 - Envelopes are **accepted on success and soft failures** (attempt < `maxAttempts`, not critical); on **hard failures** (final attempt, `CRITICAL:`) the envelope is ignored entirely.
-- Every applied mutation is tagged `[<hook-name>]: Hint: <trimmed hint>` (`mutation-notice.ts`; hook name = script stem, e.g. `tool-execute-after`). On success the tag becomes the run's recorded status/log reason, and for `tool.execute.after` it is appended to the tool output (replacing the plain post-tool hint). On a soft `tool.execute.before` failure the merged `args` reach the live tool call and the thrown `Blocked:` error carries `... [tool-execute-before]: Hint: <text>`.
+- Every applied mutation is tagged `[<hook-name>]: Hint: <trimmed hint>` (`mutation-protocol.ts`; hook name = script stem, e.g. `tool-execute-after`). On success the tag becomes the run's recorded status/log reason, and for `tool.execute.after` it is appended to the tool output (replacing the plain post-tool hint). On a soft `tool.execute.before` failure the merged `args` reach the live tool call and the thrown `Blocked:` error carries `... [tool-execute-before]: Hint: <text>`.
 - Failure reason precedence: `stderr` → envelope `reason` → envelope `hint` → `hook failed`. A protocol error on a failing run keeps the failure soft with the protocol detail appended.
 - Identity preservation: `args`, `env`, `metadata`, `headers`, `options`, and `message` are merged onto the existing target objects (`toBe`-identical), and `parts` contents are replaced in place.
 
