@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { EMPTY_HOOK_RETRY_CONFIG } from '../../../hooks/hooks-config.js';
 import { CircuitBreakerTracker } from '../../../hooks/runtime/circuit-breaker.js';
 import { HookDisableTracker } from '../../../hooks/runtime/disable-tracker.js';
-import { SessionAbortController } from '../../../hooks/runtime/failure-policy.js';
+import { HookFailureTracker, SessionAbortController } from '../../../hooks/runtime/failure-policy.js';
 import { StatusRecorder } from '../../../hooks/runtime/status-recorder.js';
 import { executeHookRun, type HookRunDependencies } from '../../../hooks/wrapper/hook-run-executor.js';
 import { HookEventName, HookRunState, type HookRegistryEntry } from '../../../types/hook-types.js';
@@ -32,6 +33,8 @@ const makeDependencies = (root: string, ended: string[]): HookRunDependencies =>
   }),
   circuitBreaker: new CircuitBreakerTracker(),
   disableTracker: new HookDisableTracker({ file: path.join(root, 'disabled.json') }),
+  failureTracker: new HookFailureTracker(),
+  retryConfig: EMPTY_HOOK_RETRY_CONFIG,
   activeProcesses: new Set<ReturnType<typeof Bun.spawn>>(),
   workspace: root,
 });

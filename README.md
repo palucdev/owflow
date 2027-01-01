@@ -260,11 +260,11 @@ Hook logs popup is scrollable and displays stderr and stdout logs in a separate 
 | `.sh` | subprocess via `bash` | JSON payload on stdin; exit 0 = ok, non-zero exit = block |
 | `.ps1` | subprocess via `pwsh`/`powershell.exe` | JSON payload on stdin; exit 0 = ok, non-zero exit = block |
 
-**All hooks are gate hooks** governed by universal fail-closed semantics (16 lifecycle events and 32 host events) using the standard **git-hooks contract**:
-- **Input (`stdin`)**: JSON `{ event, session?: { sessionID }, context }`.
-- **Output (`exit code` + `stdout`/`stderr`)**: Exit `0` succeeds; any non-zero exit rejects the operation with a `Blocked:` error (using `stderr` or `stdout` as the reason) and terminates the active session. Missing interpreters fail closed at fire time.
+**All hooks are gate hooks** governed by universal fail-closed semantics (11 stable lifecycle events and 32 host events — 43 hookable names) using the standard **git-hooks contract**:
+- **Input (`stdin`)**: JSON `{ event, session?: { sessionID }, owflow?, context }`. `context` merges the hook's input and output objects; host class instances inside it are stripped to identity keys. For the two tool events, owflow injects an `owflow` block — `{ attempt, maxAttempts, lastHint? }` — so scripts can number their reports without keeping private state (see [Tool Hook Failure Escalation](#tool-hook-failure-escalation)).
+- **Output (`exit code` + `stdout`/`stderr`)**: Exit `0` succeeds; a non-zero exit (or timeout) rejects the operation. The two tool events (`tool.execute.before`, `tool.execute.after`) get a **configurable soft-retry escalation** with descriptive hints before any session abort; every other hook fails closed with a `Blocked:` error (using `stderr` or `stdout` as the reason) and terminates the active session. Missing interpreters and spawn failures fail closed at fire time. The 8 mutable events may instead print a mutation envelope on stdout to patch their output in place (see [Mutation Protocol](#mutation-protocol)).
 
-### Available Lifecycle Hooks (16)
+### Available Lifecycle Hooks (11)
 
 Lifecycle hooks attach directly to OpenCode's plugin hook points:
 
@@ -273,17 +273,12 @@ Lifecycle hooks attach directly to OpenCode's plugin hook points:
 | `config` | `config.<ext>` | Fires once during plugin initialization after owflow registers its skills, commands, and agents into the OpenCode configuration. |
 | `chat.message` | `chat-message.<ext>` | Fires when a user submits a chat message in a session, before the model processes the turn. |
 | `chat.params` | `chat-params.<ext>` | Fires when model generation parameters (such as temperature, topP, or provider options) are prepared for a chat request. |
-| `chat.headers` | `chat-headers.<ext>` | Fires when HTTP headers are assembled for an outgoing model provider request. |
+| `chat.headers` | `chat-headers.<ext>` | Fires when HTTP headers are being assembled for an outgoing model provider request. |
 | `command.execute.before` | `command-execute-before.<ext>` | Fires immediately before a slash command is executed. |
 | `tool.definition` | `tool-definition.<ext>` | Fires when a tool's schema and description are being resolved for presentation to the model. |
 | `tool.execute.before` | `tool-execute-before.<ext>` | Fires immediately before a tool call executes, right after owflow's built-in destructive-command guard passes. |
 | `tool.execute.after` | `tool-execute-after.<ext>` | Fires immediately after a tool call finishes executing and produces its result. |
 | `shell.env` | `shell-env.<ext>` | Fires when environment variables are being constructed for a shell execution context. |
-| `experimental.chat.messages.transform` | `experimental-chat-messages-transform.<ext>` | Fires before the conversation message history is sent to the model for a turn. |
-| `experimental.chat.system.transform` | `experimental-chat-system-transform.<ext>` | Fires when the system prompt is being assembled before a model request. |
-| `experimental.session.compacting` | `experimental-session-compacting.<ext>` | Fires when a session's context window is being compacted, right after owflow injects its orchestrator-state reminder. |
-| `experimental.compaction.autocontinue` | `experimental-compaction-autocontinue.<ext>` | Fires during context compaction when determining whether the session should automatically continue its turn. |
-| `experimental.text.complete` | `experimental-text-complete.<ext>` | Fires when the model finishes generating a text response segment. |
 | `event` | `event.<ext>` | Catch-all hook that fires on every event emitted on the OpenCode event bus, after any matching host-event hook runs. |
 | `dispose` | `dispose.<ext>` | Fires when the plugin instance is being shut down and disposed. |
 
@@ -326,7 +321,74 @@ Host events are emitted on OpenCode's event bus and routed through the `event` h
 | `tui.toast.show` | `tui-toast-show.<ext>` | Fires when a toast notification is displayed in the OpenCode TUI. |
 | `vcs.branch.updated` | `vcs-branch-updated.<ext>` | Fires when the active version-control (Git) branch changes in the workspace. |
 
-**Excluded names**: `permission.ask`, `tool`, `auth`, `provider`, and `experimental.provider.small_model` are reserved OpenCode plugin surfaces and cannot be hooked via `.owflow/hooks/` (naming a script after them fails startup validation).
+**Excluded names** (10): `permission.ask`, `tool`, `auth`, `provider`, and `experimental.provider.small_model` are reserved OpenCode plugin surfaces, and the 5 experimental events (`experimental.chat.messages.transform`, `experimental.chat.system.transform`, `experimental.session.compacting`, `experimental.compaction.autocontinue`, `experimental.text.complete`) are no longer user-hookable — naming a script after any of them fails startup validation. owflow's own post-compaction reminder still uses `experimental.session.compacting` internally.
+
+### Tool Hook Failure Escalation
+
+`tool.execute.before` and `tool.execute.after` are the only user hooks with a soft-retry budget. Instead of aborting the session on the first failure, owflow counts failures per `(event, script, session)` and delivers descriptive, actionable hints into the agent's context so it can self-correct; escalation to a hard session abort (`client.session.abort`, 2s per-session cooldown) happens only when the budget is exhausted or a `CRITICAL:` signal is present. A clean run re-arms the budget, and **every user instruction (`chat.message` turn) resets all of the session's tool-hook counters and last hints** — even when no `chat-message` script exists.
+
+- **Soft `tool.execute.before` failure** (attempt N < M): the tool call is rejected with `Blocked: <reason> (attempt N/M). Hint: <hint>` — the session stays alive.
+- **Soft `tool.execute.after` failure** (attempt N < M): the run continues — the `[Post-Tool Check Failed (attempt N/M)]` block is appended to the tool output and the remaining hooks still run.
+- **`CRITICAL:` hard stop**: a case-exact `CRITICAL:` marker in a hook's stdout, stderr, or JSON `reason` field bypasses the grace period and aborts on attempt 1 — use it for conditions that must stop the conversation immediately:
+
+```bash
+echo "CRITICAL: credentials leaked into the repository. Halting conversation." >&2
+exit 1
+```
+
+**Retry configuration** (`.owflow/hooks/hooks.json`):
+
+```json
+{
+  "retries": {
+    "tool.execute.after": 1,
+    "tool.execute.before": 0
+  }
+}
+```
+
+Value = soft retries allowed; hard fail on attempt N+1 (`maxAttempts = N + 1`). Default `2` (3 total attempts); `0` = the first failure is hard. Keys are limited to the two tool events; strict validation — an invalid file fails the startup digest (user hooks bypassed until fixed, built-in guard stays active).
+
+The full contract — soft/hard failure matrix, the script-facing `owflow` payload field, `CRITICAL:` signaling matrix, session failure state, and non-tool fail-closed semantics — is the operator reference: [.owflow/docs/project/user-hooks.md](.owflow/docs/project/user-hooks.md).
+
+### Post-Tool Hint Bridge
+
+A **successful** `tool.execute.after` hook's plain-text stdout is appended to the tool result as `[Post-Tool Hint]:\n<stdout>` — feedback (lint summaries, verification notes, warnings) reaches the agent's context without interrupting the turn. Empty stdout is a no-op; a mutation envelope (below) takes over the output patch and suppresses the plain hint; a failing post-tool run produces the `[Post-Tool Check Failed (attempt N/M)]` block instead.
+
+### Mutation Protocol
+
+8 stable mutable hooks (`chat.message`, `chat.params`, `chat.headers`, `command.execute.before`, `tool.definition`, `tool.execute.before`, `tool.execute.after`, `shell.env`) can **patch their own output in place** by printing a single JSON envelope on stdout instead of plain text:
+
+```json
+{
+  "$owflow": 1,
+  "mutate": { "...": "per-event patch fields" },
+  "hint": "one-line explanation shown to the agent"
+}
+```
+
+- `hint` is required and becomes the agent-facing tag `[<hook-name>]: Hint: <text>` (hook name = script stem) attached to every applied mutation.
+- Envelopes are **accepted on success and soft failures**; on **hard failures** (final attempt or `CRITICAL:`) the envelope is ignored entirely. `CRITICAL:` inside `hint` is ordinary text.
+- Strictly validated — an invalid envelope or unknown patch field is a hook failure under the same soft-retry policy, reported as `invalid mutation payload: <detail>`.
+- Print diagnostics to `stderr` (captured into the runtime logs) and keep stdout for the protocol.
+
+**Bash** (`.owflow/hooks/tool-execute-after.sh`) — append a verification note to the tool result:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+envelope="$(cat)"
+file="$(jq -r '.context.args.filePath // .context.args.file_path // ""' <<<"$envelope")"
+
+# ... run your check on "$file" ...
+
+printf '{"$owflow":1,"mutate":{"output":"verified: %s"},"hint":"checked %s after the edit"}' "$file" "$file"
+```
+
+Exit `0` alongside the envelope; on a soft-retry failure (exit `1` with the envelope still printed) the mutation is applied as well, so the agent gets both the patch and the failure hint.
+
+The full contract — envelope rules, per-event mutable fields, failure-reason precedence, and protocol rules for script authors — is the operator reference: [.owflow/docs/project/user-hooks.md](.owflow/docs/project/user-hooks.md).
 
 ### Example hook in both formats
 
@@ -364,11 +426,11 @@ $line = "$stamp [example-hook] $($envelope.event) session=$session tool=$($conte
 Add-Content -Path .owflow/hook-events.log -Value $line
 ```
 
-> **Strict digest - important**: `.owflow/hooks/` may contain **only** hook scripts, and each hook name may appear in **exactly one** format (`.sh` or `.ps1` - never two files with the same stem). Any other entry - a directory, a `.md` readme, a dotfile - is a validation error: user hooks are bypassed until you fix or remove the file, while the built-in destructive-command guard remains active. Keep notes and fixtures elsewhere.
+> **Strict digest - important**: `.owflow/hooks/` may contain **only** hook scripts plus the optional `hooks.json` retry configuration (exact name, case-sensitive), and each hook name may appear in **exactly one** format (`.sh` or `.ps1` - never two files with the same stem). Any other entry - a directory, a `.md` readme, a dotfile, another JSON file - is a validation error: user hooks are bypassed until you fix or remove the file, while the built-in destructive-command guard remains active. Keep notes and fixtures elsewhere.
 
-Hooks are digested once at startup: **restart OpenCode to reload** after adding, editing, or removing a script (there is no watcher). Registration is fail-fast - a broken gate hook blocks the operation when it fires, it is never silently skipped; a `failed` gate also ends the current session. To start with user hooks disabled, set `OWFLOW_HOOKS_DISABLED=1`; the two built-in hooks (destructive-command guard and post-compaction reminder) remain active. To cap how long any single hook subprocess may run before being killed and treated as `failed`, set `OWFLOW_HOOK_TIMEOUT_MS=<milliseconds>` (default: untimed); in-flight hook subprocesses are also terminated automatically when the plugin disposes. To roll back to the previous release at any time, pin `"plugin": ["owflow@0.6.1"]` in `opencode.json` and restart OpenCode.
+Hooks are digested once at startup: **restart OpenCode to reload** after adding, editing, or removing a script or the `hooks.json` configuration (there is no watcher). Registration is fail-fast - a broken gate hook blocks the operation when it fires, it is never silently skipped; a `failed` gate ends the current session, except the two tool events whose failures escalate through the configurable soft-retry budget first (see [Tool Hook Failure Escalation](#tool-hook-failure-escalation)). To start with user hooks disabled, set `OWFLOW_HOOKS_DISABLED=1`; the two built-in hooks (destructive-command guard and post-compaction reminder) remain active. To cap how long any single hook subprocess may run before being killed and treated as `failed`, set `OWFLOW_HOOK_TIMEOUT_MS=<milliseconds>` (default: `120000`; `0` disables the cap); a timed-out tool hook is soft-retried within its budget, other gates abort. In-flight hook subprocesses are also terminated automatically when the plugin disposes. To roll back to the previous release at any time, pin `"plugin": ["owflow@0.6.1"]` in `opencode.json` and restart OpenCode.
 
-**Trust model**: scripts are the host project's own code, executed with the user's full privileges, with inherited environment, no name/path validation, no default timeout (`OWFLOW_HOOK_TIMEOUT_MS` is opt-in), and no output cap on the hook process itself — the git-hooks/husky convention; the bypass and timeout switches are the operator controls. Runtime logs (below) are a bounded local diagnostic record, not a tamper-evident audit trail, and never include the dispatch envelope, prompt text, or tool arguments.
+**Trust model**: scripts are the host project's own code, executed with the user's full privileges, with inherited environment, no name/path validation, a default 120 s timeout (tunable or disabled via `OWFLOW_HOOK_TIMEOUT_MS`), and no output cap on the hook process itself — the git-hooks/husky convention; the bypass and timeout switches are the operator controls. Runtime logs (below) are a bounded local diagnostic record, not a tamper-evident audit trail, and never include the dispatch envelope, prompt text, or tool arguments.
 
 **Visibility surfaces** (the loaded hook set is "effective after next restart"; TUI runtime colors are live):
 
@@ -389,7 +451,8 @@ You can configure owflow and its hook runtime behavior using the following envir
 | Variable | Values / Type | Default | Description |
 | -------- | ------------- | ------- | ----------- |
 | `OWFLOW_HOOKS_DISABLED` | `1` or unset | unset | **Bypass user hooks.** When set to `1`, disables loading, validating, and executing user hooks from `.owflow/hooks/`. Built-in hooks (destructive-command guard and post-compaction reminder) remain active. Disables active hooks status polling and log popups in the TUI, and renders the per-hook disable buttons inert. Useful as an emergency bypass if a hook script is broken or fails strict validation. |
-| `OWFLOW_HOOK_TIMEOUT_MS` | Positive integer (ms) | unset (untimed) | **Per-hook execution timeout.** Maximum wall-clock time in milliseconds that a single user hook subprocess (`.sh` or `.ps1`) may run before being terminated and treated as failed. If a gate hook times out, the active session is aborted. |
+| `OWFLOW_HOOK_TIMEOUT_MS` | Positive integer (ms) or `0` | `120000` (120 s) | **Per-hook execution timeout.** Maximum wall-clock time in milliseconds that a single user hook subprocess (`.sh` or `.ps1`) may run before being terminated and treated as failed (`0` disables the cap). A timed-out tool hook (`tool.execute.before`/`tool.execute.after`) is soft-retried within its configured attempt budget; any other gate hook timeout aborts the active session. |
+| `OWFLOW_HOOKS_STATE_DIR` | Directory path | `os.tmpdir()/opencode-<uid>/` | **Session failure-state directory override.** Overrides the directory holding the per-session escalation-counter files (`owflow-hook-state-<hash>-<sanitized-sessionID>.json`, written atomically with `0o600` on every counter change, hydrated lazily, best-effort). Intended for tests and manual debugging. |
 | `OWFLOW_HOOKS_STATUS_FILE` | File path | `os.tmpdir()/opencode-<uid>/owflow-hooks-<hash>.json` | **Hook status snapshot path override.** Overrides the location of the single-snapshot JSON file used by the dispatcher to communicate live hook states (`Idle`, `In progress`, `Success`, `Error`, `Disabled`) to the TUI Active hooks sidebar panel. Intended for tests and manual debugging. The dispatcher and the TUI run in separate processes, so the override must be set in both environments to relocate both legs. |
 | `OWFLOW_HOOKS_DISABLE_FILE` | File path | `os.tmpdir()/opencode-<uid>/owflow-hooks-disabled-<hash>.json` | **Disable-file path override.** Overrides the location of the JSON file the TUI writes when you press a hook's `Disable`/`Enable` button; the dispatcher re-reads it before every dispatch, and a missing or corrupt file simply means nothing is disabled. Intended for tests and manual debugging. The dispatcher and the TUI run in separate processes, so the override must be set in both environments to relocate both legs. |
 | `OWFLOW_HOOK_LOGS_FILE` | File path | `os.tmpdir()/opencode-<uid>/owflow-hook-logs-<hash>-<hook-name>.jsonl` | **Hook runtime log file path override.** Overrides the append-only JSONL log file where hook run records (exit code, signal, duration, captured `stdout`/`stderr`) are saved and read by the TUI log viewer popup. Intended for tests and manual debugging. |

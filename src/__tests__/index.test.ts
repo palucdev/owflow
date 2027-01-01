@@ -12,6 +12,7 @@ import * as sessionCompaction from '../hooks/internal/session-compaction.js';
 import OwflowPlugin from '../index.js';
 import { fork_task } from '../tools/fork-task.js';
 import { verify_template } from '../tools/verify-template.js';
+import { createMockWrapper } from './fixtures/mock-wrapper.js';
 import { createVirtualFsHarness } from './fixtures/virtual-fs.js';
 
 type ChatMessageOutput = Parameters<NonNullable<Hooks['chat.message']>>[1];
@@ -76,8 +77,10 @@ describe('config hook', () => {
 });
 
 describe('experimental.session.compacting hook', () => {
-  test('should delegate to rereadOrchestratorState', async () => {
+  test('should delegate to rereadOrchestratorState and never dispatch to user hooks', async () => {
     const rereadSpy = spyOn(sessionCompaction, 'rereadOrchestratorState').mockImplementation(async () => {});
+    const runHook = mock(async () => {});
+    const wrapperSpy = spyOn(hooksWrapperModule, 'default').mockImplementation((() => createMockWrapper({ runHook })) as never);
 
     try {
       const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));
@@ -85,8 +88,10 @@ describe('experimental.session.compacting hook', () => {
       await plugin['experimental.session.compacting']!({ sessionID: 'sess-1' }, output);
 
       expect(rereadSpy).toHaveBeenCalledWith(workspaceDirectory(), output);
+      expect(runHook).not.toHaveBeenCalled();
     } finally {
       rereadSpy.mockRestore();
+      wrapperSpy.mockRestore();
     }
   });
 });
@@ -208,20 +213,43 @@ describe('user hooks: gate failure session abort', () => {
   });
 });
 
+describe('tool.execute.before destructive guard escalation', () => {
+  test('should hint on attempts 1-2 without aborting and abort via the client on attempt 3', async () => {
+    const aborts: Array<{ path: { id: string } }> = [];
+    const client = {
+      session: {
+        abort: async (options: { path: { id: string } }) => {
+          aborts.push(options);
+        },
+      },
+    } as unknown as PluginInput['client'];
+    const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory(), client));
+    const destructive = (callID: string, command: string) =>
+      plugin['tool.execute.before']!({ tool: 'bash', sessionID: 'sess-guard-esc', callID }, { args: { command } });
+
+    // Attempts 1-2: blocked with the attempt marker, session stays alive
+    await expect(destructive('c-1', 'git reset --hard')).rejects.toThrow('(attempt 1/3)');
+    await expect(destructive('c-2', 'git stash')).rejects.toThrow('(attempt 2/3)');
+    expect(aborts).toEqual([]);
+
+    // A user instruction resets the wrapper's escalation counters, never the guard's
+    await plugin['chat.message']!({ sessionID: 'sess-guard-esc' }, {} as ChatMessageOutput);
+
+    // Attempt 3: session aborted via the client
+    await expect(destructive('c-3', 'rm -rf dist')).rejects.toThrow(
+      'Blocked: destructive command attempted 3 times for agent "main". CRITICAL: Halting conversation to prevent repository corruption. Hint: Ask the user for manual intervention.',
+    );
+    expect(aborts).toEqual([{ path: { id: 'sess-guard-esc' } }]);
+  });
+});
+
 describe('user hooks: disposal', () => {
   test('should call user dispose and cleanup on dispose', async () => {
     let isWrapperDisposed = false;
-    const wrapperSpy = spyOn(hooksWrapperModule, 'default').mockImplementation(
-      (() =>
-        ({
-          runHook: async () => {},
-          snapshot: { entries: [] },
-          dispose: () => {
-            isWrapperDisposed = true;
-          },
-          createHostEventHandlers: () => ({}),
-        }) as unknown as hooksWrapperModule.HooksWrapper) as never,
-    );
+    const dispose = () => {
+      isWrapperDisposed = true;
+    };
+    const wrapperSpy = spyOn(hooksWrapperModule, 'default').mockImplementation((() => createMockWrapper({ dispose })) as never);
 
     try {
       const plugin = await OwflowPlugin(mockPluginInput(workspaceDirectory()));

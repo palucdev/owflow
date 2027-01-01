@@ -1,12 +1,19 @@
-import type { EventName } from '../../types/hook-types.js';
+import { HostEventName, type EventName } from '../../types/hook-types.js';
 
 const IDENTITY_KEYS: readonly string[] = ['id', 'sessionID', 'messageID', 'partID', 'callID', 'providerID', 'type', 'name', 'tool'];
+
+export interface OwflowAttemptContext {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly lastHint?: string;
+}
 
 export interface StdinPayloadOptions {
   readonly event: EventName;
   readonly input?: unknown;
   readonly output?: unknown;
   readonly sessionID?: string;
+  readonly owflow?: OwflowAttemptContext;
 }
 
 const isObject = (value: unknown): value is object => value !== null && typeof value === 'object';
@@ -82,6 +89,27 @@ export const sessionIDFrom = (input: unknown): string | undefined => {
 
 export const eventTypeFrom = (input: unknown): string | undefined => (isRecord(input) ? hostEventEnvelopeFrom(input.event)?.type : undefined);
 
+interface DeletedSessionInfo {
+  readonly id?: string;
+}
+
+const deletedSessionInfoFrom = (value: unknown): DeletedSessionInfo | undefined =>
+  isRecord(value) ? { id: stringFrom(value.id) } : undefined;
+
+const deletedEventInfo = (input: unknown): DeletedSessionInfo | undefined => {
+  const envelope = isRecord(input) ? input.event : undefined;
+  const properties = isRecord(envelope) ? envelope.properties : undefined;
+  return isRecord(properties) ? deletedSessionInfoFrom(properties.info) : undefined;
+};
+
+// The session.deleted envelope carries Session.id, which sessionIDFrom cannot
+// resolve; this dedicated extractor feeds the wrapper's state-file cleanup.
+export const sessionDeletedSessionID = (input: unknown): string | undefined => {
+  if (eventTypeFrom(input) !== HostEventName.SessionDeleted) return undefined;
+  const id = deletedEventInfo(input)?.id;
+  return id !== undefined && id.length > 0 ? id : undefined;
+};
+
 const mergeContext = (options: StdinPayloadOptions): Record<string, unknown> => {
   const context: Record<string, unknown> = {};
   for (const source of [options.input, options.output]) {
@@ -92,12 +120,22 @@ const mergeContext = (options: StdinPayloadOptions): Record<string, unknown> => 
   return context;
 };
 
+// Narrows the host-provided output into the record shape the escalation loop mutates.
+export const toOutputRecord = (output: unknown): Record<string, unknown> | undefined => (isRecord(output) ? output : undefined);
+
+const serializeOwflowContext = (context: OwflowAttemptContext): Record<string, unknown> => ({
+  attempt: context.attempt,
+  maxAttempts: context.maxAttempts,
+  ...(context.lastHint !== undefined && { lastHint: context.lastHint }),
+});
+
 export const buildStdinPayload = (options: StdinPayloadOptions): string => {
   const seen = new WeakSet<object>();
   return JSON.stringify(
     {
       event: options.event,
       ...(options.sessionID && { session: { sessionID: options.sessionID } }),
+      ...(options.owflow && { owflow: serializeOwflowContext(options.owflow) }),
       context: mergeContext(options),
     },
     (_key, value) => serializeValue(value, seen),

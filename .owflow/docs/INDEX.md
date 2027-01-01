@@ -36,7 +36,7 @@ Runtime plugin lifecycle (entry, config mutation, hooks, custom tools), markdown
 
 ### User Hooks (`project/user-hooks.md`)
 
-User hook extension channel: host-project `.owflow/hooks/` scripts digested at startup and dispatched through owflow's handlers guard-first; universal gate fail-closed semantics across all 16 lifecycle events and 32 host events; supported extensions and interpreters (`.sh`/`.ps1` subprocess scripts with PowerShell execution flags); and the TUI **Active hooks** sidebar's per-hook `Show logs` / `Disable`/`Enable` link buttons (session-scoped suppression with the `OWFLOW_HOOKS_DISABLE_FILE` override; inert-buttons coexistence under `OWFLOW_HOOKS_DISABLED=1`).
+User hook extension channel: host-project `.owflow/hooks/` scripts (plus the `hooks.json` retry configuration) digested at startup and dispatched through owflow's handlers guard-first; fail-closed gate semantics across the 11 stable lifecycle events and 32 host events (43 hookable names), with a configurable soft-retry escalation loop for the two tool events (default 3 attempts, `CRITICAL:` hard stops, `(attempt N/M)` hints, `chat.message` counter reset, plugin-owned per-session failure state); the `CRITICAL:` signaling matrix, post-tool hint bridge, and the `$owflow: 1` mutation protocol (8 mutable events) for patching hook output in place; supported extensions and interpreters (`.sh`/`.ps1` subprocess scripts with PowerShell execution flags); and the TUI **Active hooks** sidebar's per-hook `Show logs` / `Disable`/`Enable` link buttons (session-scoped suppression with the `OWFLOW_HOOKS_DISABLE_FILE` override; inert-buttons coexistence under `OWFLOW_HOOKS_DISABLED=1`).
 
 ---
 

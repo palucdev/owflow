@@ -1,19 +1,21 @@
 #!/usr/bin/env bun
 // Pre-execution guard hook for OpenCode tools (tool.execute.before): protects
 // eslint.config.mjs from being modified, truncated, or deleted by autonomous
-// tools. Reads the tool invocation payload from argv[2] or stdin and prints
-// { "decision": "approve" } with exit code 0, or { "decision": "block",
+// tools. Stateless payload contract: the attempt budget is plugin-owned —
+// attempt/maxAttempts are read from the owflow block of the stdin payload and
+// echoed in the block decision; soft-retry escalation and the CRITICAL halt
+// are decided by the dispatcher, never here. Reads the tool invocation
+// payload from argv[2] or stdin and prints { "decision": "approve" } with
+// exit code 0, or { "decision": "block", "attempt": N, "maxAttempts": M,
 // "reason": "..." } with exit code 1.
 
 import fs from 'node:fs';
 import path from 'node:path';
 
 const FORBIDDEN_FILE_NAME = 'eslint.config.mjs';
-
-const FORBIDDEN_REASON =
-  'Modifying eslint.config.mjs is forbidden.\n\n' +
-  'If you believe a rule makes your task impossible,\n' +
-  'report this to the user and explain why.';
+const FORBIDDEN_HINT = 'If you believe a rule makes your task impossible, report this to the user and explain why.';
+const DEFAULT_ATTEMPT = 1;
+const DEFAULT_MAX_ATTEMPTS = 3;
 
 // Any of these shell tokens combined with a mention of the config file marks
 // the command as a modification attempt, in any order of appearance.
@@ -24,8 +26,9 @@ const approve = () => {
   process.exit(0);
 };
 
-const block = () => {
-  console.log(JSON.stringify({ decision: 'block', reason: FORBIDDEN_REASON }));
+const block = (owflow) => {
+  const reason = `Modifying ${FORBIDDEN_FILE_NAME} is forbidden (attempt ${owflow.attempt}/${owflow.maxAttempts}). Hint: ${FORBIDDEN_HINT}`;
+  console.log(JSON.stringify({ decision: 'block', attempt: owflow.attempt, maxAttempts: owflow.maxAttempts, reason }));
   process.exit(1);
 };
 
@@ -49,6 +52,15 @@ const parsePayload = (raw) => {
   } catch {
     return;
   }
+};
+
+// The dispatcher injects the plugin-owned attempt context per hook entry;
+// standalone invocations without an owflow block fall back to attempt 1/3.
+const resolveOwflowAttempt = (data) => {
+  const owflow = data?.owflow;
+  const attempt = Number.isSafeInteger(owflow?.attempt) && owflow.attempt > 0 ? owflow.attempt : DEFAULT_ATTEMPT;
+  const maxAttempts = Number.isSafeInteger(owflow?.maxAttempts) && owflow.maxAttempts > 0 ? owflow.maxAttempts : DEFAULT_MAX_ATTEMPTS;
+  return { attempt, maxAttempts };
 };
 
 const isReadTool = (data) => data.tool === 'read' || data.context?.tool === 'read';
@@ -85,7 +97,7 @@ const main = () => {
   }
   const toolArguments = resolveToolArguments(data);
   if (isForbiddenCommand(resolveCommand(data, toolArguments)) || isForbiddenTargetFile(data, toolArguments)) {
-    block();
+    block(resolveOwflowAttempt(data));
   }
   approve();
 };

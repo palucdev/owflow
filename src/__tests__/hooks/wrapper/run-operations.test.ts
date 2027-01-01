@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import path from 'node:path';
+import { EMPTY_HOOK_RETRY_CONFIG } from '../../../hooks/hooks-config.js';
 import { CircuitBreakerTracker } from '../../../hooks/runtime/circuit-breaker.js';
 import { HookDisableTracker } from '../../../hooks/runtime/disable-tracker.js';
-import { SessionAbortController } from '../../../hooks/runtime/failure-policy.js';
+import { HookFailureTracker, SessionAbortController } from '../../../hooks/runtime/failure-policy.js';
 import type { HookProcessResult } from '../../../hooks/runtime/process-executor.js';
 import { NON_SESSION_STREAM_CAP_BYTES, StatusRecorder } from '../../../hooks/runtime/status-recorder.js';
 import { HookRunOperations, type HookRunRequest } from '../../../hooks/wrapper/run-operations.js';
@@ -46,6 +47,8 @@ const makeRequest = (root: string, logFile?: string): { request: HookRunRequest;
       abortController: new SessionAbortController(() => {}),
       circuitBreaker: new CircuitBreakerTracker(),
       disableTracker: new HookDisableTracker({ file: path.join(root, 'disabled.json') }),
+      failureTracker: new HookFailureTracker(),
+      retryConfig: EMPTY_HOOK_RETRY_CONFIG,
       activeProcesses: new Set<ReturnType<typeof Bun.spawn>>(),
       workspace: root,
     },

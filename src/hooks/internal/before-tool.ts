@@ -1,8 +1,18 @@
+import { MAX_HOOK_FAILURES, type FailureTrackerEntry, type HookFailureTracker } from '../runtime/failure-policy.js';
+
 export interface GuardContext {
   readonly input: { readonly tool: string; readonly sessionID: string };
   readonly output: { readonly args?: Record<string, unknown> };
   readonly agentBySessionMap: ReadonlyMap<string, string>;
+  readonly failureTracker?: HookFailureTracker;
+  readonly endSession?: (sessionID: string) => Promise<void> | void;
 }
+
+const GUARD_TRACKER_EVENT = 'tool.execute.before';
+const GUARD_TRACKER_CHECK = 'destructive-guard';
+const DESTRUCTIVE_COMMAND_HINT =
+  'Destructive commands like git reset --hard, git stash, and rm -rf are prohibited. Inspect files or ask the user instead.';
+const GUARD_CRITICAL_HINT = 'Ask the user for manual intervention.';
 
 const WHITELIST_AGENTS: ReadonlySet<string> = new Set([
   'task-group-implementer',
@@ -87,11 +97,45 @@ const extractGuardContext = (
   };
 };
 
+const guardTrackerEntry = (sessionID: string): FailureTrackerEntry => ({
+  event: GUARD_TRACKER_EVENT,
+  checkKey: GUARD_TRACKER_CHECK,
+  sessionID,
+});
+
+const buildSoftGuardError = (agentName: string, attempt: number): Error =>
+  new Error(
+    `Blocked: destructive command not permitted for agent "${agentName}" (attempt ${attempt}/${MAX_HOOK_FAILURES}). Hint: ${DESTRUCTIVE_COMMAND_HINT}`,
+  );
+
+const buildCriticalGuardError = (agentName: string): Error =>
+  new Error(
+    `Blocked: destructive command attempted ${MAX_HOOK_FAILURES} times for agent "${agentName}". ` +
+      `CRITICAL: Halting conversation to prevent repository corruption. Hint: ${GUARD_CRITICAL_HINT}`,
+  );
+
+interface DestructiveEscalationOptions {
+  readonly agentName: string;
+  readonly sessionID: string;
+  readonly failureTracker?: HookFailureTracker;
+  readonly endSession?: (sessionID: string) => Promise<void> | void;
+}
+
+const escalateDestructiveCommand = async (options: DestructiveEscalationOptions): Promise<void> => {
+  const trackerEntry = guardTrackerEntry(options.sessionID);
+  const attempt = options.failureTracker?.recordFailure(trackerEntry, DESTRUCTIVE_COMMAND_HINT) ?? 1;
+  if (attempt < MAX_HOOK_FAILURES) {
+    throw buildSoftGuardError(options.agentName, attempt);
+  }
+  await options.endSession?.(options.sessionID);
+  throw buildCriticalGuardError(options.agentName);
+};
+
 export const guardAgainstDestructiveActions = async (
   contextOrInput: GuardContext | { tool: string; sessionID: string },
   ...remainingArguments: [output?: { args?: Record<string, unknown> }, agentBySessionMap?: ReadonlyMap<string, string>] | []
 ): Promise<void> => {
-  const { input, output, agentBySessionMap } = extractGuardContext(contextOrInput, remainingArguments);
+  const { input, output, agentBySessionMap, failureTracker, endSession } = extractGuardContext(contextOrInput, remainingArguments);
 
   if (input.tool !== 'bash') {
     return;
@@ -103,7 +147,11 @@ export const guardAgainstDestructiveActions = async (
   }
 
   const command = (output?.args?.['command'] as string | undefined) ?? '';
-  if (isDestructiveCommand(command)) {
-    throw new Error(`Blocked: destructive command not permitted for agent "${agentName}"`);
+  if (!isDestructiveCommand(command)) {
+    // A safe bash command re-arms the guard's escalation budget.
+    failureTracker?.recordSuccess(guardTrackerEntry(input.sessionID));
+    return;
   }
+
+  await escalateDestructiveCommand({ agentName, sessionID: input.sessionID, failureTracker, endSession });
 };

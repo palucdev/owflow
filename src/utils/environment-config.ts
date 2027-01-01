@@ -6,6 +6,7 @@ export interface EnvironmentConfig {
   readonly statusFilePath: string | undefined;
   readonly logFilePath: string | undefined;
   readonly disableFilePath: string | undefined;
+  readonly stateDirectory?: string;
   readonly username: string;
 }
 
@@ -22,6 +23,7 @@ export const createDefaultEnvironmentConfig = (): EnvironmentConfig => {
     statusFilePath: environmentVariables['OWFLOW_HOOKS_STATUS_FILE'] ?? environmentVariables['OWFLOW_STATUS_FILE'],
     logFilePath: environmentVariables['OWFLOW_HOOK_LOGS_FILE'] ?? environmentVariables['OWFLOW_LOG_FILE'],
     disableFilePath: environmentVariables['OWFLOW_HOOKS_DISABLE_FILE'],
+    stateDirectory: environmentVariables['OWFLOW_HOOKS_STATE_DIR'],
     username: environmentVariables['USER'] ?? environmentVariables['USERNAME'] ?? 'default',
   };
 };
