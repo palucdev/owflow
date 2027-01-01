@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildMutationNotice, isMutableHookEvent } from '../../../../hooks/runtime/mutation/mutation-notice.js';
+import { buildMutationNotice, isMutableHookEvent } from '../../../../hooks/runtime/mutation/mutation-protocol.js';
 import { HookEventName, HostEventName } from '../../../../types/hook-types.js';
 
 const MUTABLE_EVENT_NAMES: readonly string[] = [

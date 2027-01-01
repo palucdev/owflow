@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MutationProtocolError, parseMutationEnvelope } from '../../../../hooks/runtime/mutation/mutation-envelope.js';
+import { MutationProtocolError, parseMutationEnvelope } from '../../../../hooks/runtime/mutation/mutation-protocol.js';
 
 const envelope = (mutate: unknown, hint = 'do the thing'): string => JSON.stringify({ $owflow: 1, mutate, hint });
 

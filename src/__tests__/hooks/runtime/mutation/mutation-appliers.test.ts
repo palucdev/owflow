@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { applyHookMutation, type ApplyMutationInput } from '../../../../hooks/runtime/mutation/mutation-appliers.js';
-import { MutationProtocolError } from '../../../../hooks/runtime/mutation/mutation-envelope.js';
+import { MutationProtocolError } from '../../../../hooks/runtime/mutation/mutation-protocol.js';
 
 const PATCHED_TEMPERATURE = 0.5;
 const PATCHED_TIMEOUT_MS = 2;

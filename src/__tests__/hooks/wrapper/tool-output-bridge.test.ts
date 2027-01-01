@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bridgePostToolHint, POST_TOOL_HINT_LABEL } from '../../../hooks/wrapper/tool-output-bridge.js';
+import { bridgePostToolHint, POST_TOOL_HINT_LABEL } from '../../../hooks/wrapper/tool-failure-escalation.js';
 import { HookEventName } from '../../../types/hook-types.js';
 
 describe('tool-output-bridge (post-tool hint success path)', () => {

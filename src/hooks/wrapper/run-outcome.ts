@@ -2,17 +2,18 @@ import type { OwflowMutationEnvelope } from '../../types/hook-mutation-types.js'
 import { HookEventName, type EventName } from '../../types/hook-types.js';
 import { resolveMaxAttempts } from '../hooks-config.js';
 import { hasCriticalSignal } from '../runtime/critical-signal.js';
-import { buildProcessFailureError, resolveFailureHint, type FailureTrackerEntry } from '../runtime/failure-policy.js';
+import { buildProcessFailureError, resolveFailureHint } from '../runtime/failure-policy.js';
 import type { HookProcessResult } from '../runtime/process-executor.js';
 import { applyHookMutation } from '../runtime/mutation/mutation-appliers.js';
-import { parseMutationEnvelope } from '../runtime/mutation/mutation-envelope.js';
-import { buildMutationNotice, isMutableHookEvent } from '../runtime/mutation/mutation-notice.js';
+import { buildMutationNotice, isMutableHookEvent, parseMutationEnvelope } from '../runtime/mutation/mutation-protocol.js';
 import type { HookRunRequest } from './run-operations.js';
 import {
-  POST_TOOL_CHECK_HINT,
   buildOwflowAttemptContext,
+  buildPostToolCheckBlock,
+  isToolExecuteEvent,
   recordSuccessfulToolRun,
   resolveFailureOutcome,
+  trackerEntry,
   type FailureOutcomeOptions,
 } from './tool-failure-escalation.js';
 
@@ -93,23 +94,32 @@ const hasCriticalSource = ({ result, envelope, protocolError }: CriticalOptions)
   return hasCriticalSignal({ stdout: result.rawStdout, stderr: result.rawStderr });
 };
 
-const escalationOptions = (request: HookRunRequest): Omit<FailureOutcomeOptions, 'event' | 'rawReason' | 'stdout' | 'stderr'> => ({
+// The full escalation input resolved from the run request: every call site
+// hands the same explicit shape to the escalation helpers, no per-site spreads.
+const failureOptions = (request: HookRunRequest, result: HookProcessResult): FailureOutcomeOptions => ({
+  event: request.event,
   scriptPath: request.entry.path,
   ...(request.sessionID !== undefined && { sessionID: request.sessionID }),
   tracker: request.dependencies.failureTracker,
   retryConfig: request.dependencies.retryConfig,
+  rawReason: result.reason,
+  stdout: result.rawStdout,
+  stderr: result.rawStderr,
 });
 
-const isToolExecuteEvent = (event: EventName): boolean => event === HookEventName.ToolExecuteBefore || event === HookEventName.ToolExecuteAfter;
+interface MutationRunOptions {
+  readonly request: HookRunRequest;
+  readonly result: HookProcessResult;
+  readonly state: OutcomeState;
+}
 
 // D4: the mutation gate peeks the plugin-owned counter (getCount + 1) without
 // committing, so clean-run and chat.message resets stay authoritative.
-const canApplyMutation = (options: { request: HookRunRequest; state: OutcomeState }): boolean => {
-  const { request, state } = options;
+const canApplyMutation = ({ request, result, state }: MutationRunOptions): boolean => {
   if (state.envelope === undefined) return false;
   if (state.isOk) return true;
   if (state.isCritical) return false;
-  const context = buildOwflowAttemptContext({ ...escalationOptions(request), event: request.event });
+  const context = buildOwflowAttemptContext(failureOptions(request, result));
   return context !== undefined && context.attempt < context.maxAttempts;
 };
 
@@ -124,7 +134,7 @@ const mutationFailedState = (options: { state: OutcomeState; error: unknown }): 
 // Mutations apply before terminal recording so status entries and JSONL logs
 // carry the final agent-facing reason; a rejected patch demotes the run to a
 // protocol failure under the same soft-retry policy.
-const applyRunMutation = (options: { request: HookRunRequest; state: OutcomeState }): OutcomeState => {
+const applyRunMutation = (options: MutationRunOptions): OutcomeState => {
   const { request, state } = options;
   const { envelope } = state;
   if (envelope === undefined || !canApplyMutation(options)) return state;
@@ -149,7 +159,7 @@ const buildOutcomeState = (options: RunOutcomeOptions): OutcomeState => {
     ...(parse.envelope !== undefined && { envelope: parse.envelope }),
     ...(parse.protocolError !== undefined && { protocolError: parse.protocolError }),
   };
-  return applyRunMutation({ request, state });
+  return applyRunMutation({ request, result, state });
 };
 
 interface ClassifyOptions extends RunOutcomeOptions {
@@ -170,31 +180,19 @@ const classifyFailure = (options: ClassifyOptions): RunOutcome => {
   return toolMutationFailure(options);
 };
 
+// FailureOutcome and RunOutcome's failure arms carry identical members, so the
+// legacy outcome maps over without re-discriminating the action.
 const legacyFailureOutcome = (options: ClassifyOptions): RunOutcome => {
   const { request, result } = options;
-  const legacy = resolveFailureOutcome({
-    ...escalationOptions(request),
-    event: request.event,
-    rawReason: result.reason,
-    stdout: result.rawStdout,
-    stderr: result.rawStderr,
-  });
-  return legacy.action === 'continue'
-    ? { isOk: false, action: 'continue', reason: legacy.reason, error: legacy.error }
-    : { isOk: false, action: legacy.action, reason: legacy.reason, error: legacy.error };
+  const legacy = resolveFailureOutcome(failureOptions(request, result));
+  return { isOk: false, action: legacy.action, reason: legacy.reason, error: legacy.error } as RunOutcome;
 };
 
-const trackerEntry = (request: HookRunRequest): FailureTrackerEntry => ({
-  event: request.event,
-  checkKey: request.entry.path,
-  ...(request.sessionID !== undefined && { sessionID: request.sessionID }),
-});
-
 const toolMutationFailure = (options: ClassifyOptions): RunOutcome => {
-  const { request, state } = options;
+  const { request, result, state } = options;
   const { failureTracker, retryConfig } = request.dependencies;
   const attempt = failureTracker.recordFailure(
-    trackerEntry(request),
+    trackerEntry(failureOptions(request, result)),
     resolveFailureHint({ scriptPath: request.entry.path, reason: state.reason, event: request.event }),
   );
   const maxAttempts = resolveMaxAttempts(retryConfig, request.event);
@@ -221,7 +219,7 @@ interface SoftMutationOptions {
 
 const softMutationFailure = ({ request, state, attempt, maxAttempts }: SoftMutationOptions): RunOutcome => {
   if (request.event === HookEventName.ToolExecuteAfter) {
-    const block = `[Post-Tool Check Failed (attempt ${attempt}/${maxAttempts})]:\n${state.reason || 'Check failed'}\nHint: ${POST_TOOL_CHECK_HINT}`;
+    const block = buildPostToolCheckBlock({ attempt, maxAttempts, reason: state.reason });
     const reason = state.notice === undefined ? block : `${block}\n\n${state.notice}`;
     return { isOk: false, action: 'continue', reason, error: new Error(block) };
   }
@@ -235,10 +233,10 @@ const softMutationFailure = ({ request, state, attempt, maxAttempts }: SoftMutat
 // allows it, and classifies into ok / soft failure / hard failure / protocol
 // error with the final agent-facing reason.
 export const resolveRunOutcome = (options: RunOutcomeOptions): RunOutcome => {
-  const { request } = options;
+  const { request, result } = options;
   const state = buildOutcomeState(options);
   if (state.isOk) {
-    recordSuccessfulToolRun({ ...escalationOptions(request), event: request.event });
+    recordSuccessfulToolRun(failureOptions(request, result));
     return { isOk: true, ...(state.notice !== undefined && { reason: state.notice }) };
   }
   return classifyFailure({ ...options, state });

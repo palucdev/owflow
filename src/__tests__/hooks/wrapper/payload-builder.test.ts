@@ -79,9 +79,9 @@ describe('payload-builder (session.deleted extractor)', () => {
     expect(sessionDeletedSessionID(envelope)).toBe('ses_del_1');
   });
 
-  test('sessionDeletedSessionID falls back to properties.info.sessionID and prefers info.id', () => {
+  test('sessionDeletedSessionID resolves only properties.info.id and ignores sessionID', () => {
     const fallback = { event: { type: HostEventName.SessionDeleted, properties: { info: { sessionID: 'ses_fallback' } } } };
-    expect(sessionDeletedSessionID(fallback)).toBe('ses_fallback');
+    expect(sessionDeletedSessionID(fallback)).toBeUndefined();
     const both = { event: { type: HostEventName.SessionDeleted, properties: { info: { id: 'ses_primary', sessionID: 'ses_secondary' } } } };
     expect(sessionDeletedSessionID(both)).toBe('ses_primary');
   });

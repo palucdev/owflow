@@ -91,11 +91,10 @@ export const eventTypeFrom = (input: unknown): string | undefined => (isRecord(i
 
 interface DeletedSessionInfo {
   readonly id?: string;
-  readonly sessionID?: string;
 }
 
 const deletedSessionInfoFrom = (value: unknown): DeletedSessionInfo | undefined =>
-  isRecord(value) ? { id: stringFrom(value.id), sessionID: stringFrom(value.sessionID) } : undefined;
+  isRecord(value) ? { id: stringFrom(value.id) } : undefined;
 
 const deletedEventInfo = (input: unknown): DeletedSessionInfo | undefined => {
   const envelope = isRecord(input) ? input.event : undefined;
@@ -107,8 +106,8 @@ const deletedEventInfo = (input: unknown): DeletedSessionInfo | undefined => {
 // resolve; this dedicated extractor feeds the wrapper's state-file cleanup.
 export const sessionDeletedSessionID = (input: unknown): string | undefined => {
   if (eventTypeFrom(input) !== HostEventName.SessionDeleted) return undefined;
-  const info = deletedEventInfo(input);
-  return firstString([info?.id, info?.sessionID]);
+  const id = deletedEventInfo(input)?.id;
+  return id !== undefined && id.length > 0 ? id : undefined;
 };
 
 const mergeContext = (options: StdinPayloadOptions): Record<string, unknown> => {

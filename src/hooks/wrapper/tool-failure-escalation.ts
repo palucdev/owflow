@@ -28,9 +28,10 @@ export interface FailureOutcomeOptions extends TrackerBoundOptions {
   readonly stderr: string;
 }
 
-const isToolExecuteEvent = (event: EventName): boolean => event === HookEventName.ToolExecuteBefore || event === HookEventName.ToolExecuteAfter;
+export const isToolExecuteEvent = (event: EventName): boolean =>
+  event === HookEventName.ToolExecuteBefore || event === HookEventName.ToolExecuteAfter;
 
-const trackerEntry = (options: TrackerBoundOptions): FailureTrackerEntry => ({
+export const trackerEntry = (options: TrackerBoundOptions): FailureTrackerEntry => ({
   event: options.event,
   checkKey: options.scriptPath,
   ...(options.sessionID !== undefined && { sessionID: options.sessionID }),
@@ -62,6 +63,36 @@ export const appendOutputText = (output: Record<string, unknown> | undefined, te
   output.output = existing === '' ? text : `${existing}\n\n${text}`;
 };
 
+export interface PostToolCheckBlockOptions {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly reason: string | undefined;
+}
+
+// The soft tool.execute.after failure block: one format shared by the legacy
+// escalation path and the mutation-aware classification in run-outcome.ts.
+export const buildPostToolCheckBlock = ({ attempt, maxAttempts, reason }: PostToolCheckBlockOptions): string =>
+  `[Post-Tool Check Failed (attempt ${attempt}/${maxAttempts})]:\n${reason || 'Check failed'}\nHint: ${POST_TOOL_CHECK_HINT}`;
+
+export const POST_TOOL_HINT_LABEL = '[Post-Tool Hint]:';
+
+export interface PostToolHintOptions {
+  readonly event: EventName;
+  readonly output?: Record<string, unknown>;
+  readonly stdout: string;
+}
+
+// A successful post-tool hook's plain-text stdout is appended to output.output
+// so the hint reaches agent context without interrupting the turn. Empty stdout
+// is a no-op; the no-mutation-envelope condition becomes meaningful when
+// mutation envelopes take over the output patch.
+export const bridgePostToolHint = (options: PostToolHintOptions): void => {
+  if (options.event !== HookEventName.ToolExecuteAfter) return;
+  const stdout = options.stdout.trim();
+  if (stdout.length === 0) return;
+  appendOutputText(options.output, `${POST_TOOL_HINT_LABEL}\n${stdout}`);
+};
+
 const resolveToolFailure = (options: FailureOutcomeOptions, attempt: number): FailureOutcome => {
   const { event, scriptPath, rawReason } = options;
   const maxAttempts = resolveMaxAttempts(options.retryConfig, event);
@@ -71,7 +102,7 @@ const resolveToolFailure = (options: FailureOutcomeOptions, attempt: number): Fa
     return { action: 'abort', reason: error.message, error };
   }
   if (event === HookEventName.ToolExecuteAfter) {
-    const block = `[Post-Tool Check Failed (attempt ${attempt}/${maxAttempts})]:\n${rawReason || 'Check failed'}\nHint: ${POST_TOOL_CHECK_HINT}`;
+    const block = buildPostToolCheckBlock({ attempt, maxAttempts, reason: rawReason });
     return { action: 'continue', reason: block, error: new Error(block) };
   }
   const error = buildProcessFailureError({ scriptPath, reason: rawReason, event, attempt, maxAttempts });

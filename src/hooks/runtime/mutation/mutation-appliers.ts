@@ -8,9 +8,9 @@ import {
   ensureArray,
   ensureObject,
   failMutation,
+  isMutableHookEvent,
   replaceArrayContents,
-} from './mutation-field-checks.js';
-import { isMutableHookEvent } from './mutation-notice.js';
+} from './mutation-protocol.js';
 
 interface ApplierInput {
   readonly output: Record<string, unknown>;

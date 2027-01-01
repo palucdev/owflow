@@ -1,9 +1,8 @@
 import { HookEventName } from '../../types/hook-types.js';
 import { buildCircuitBreakerError, buildInterpreterUnavailableError, buildSpawnError } from '../runtime/failure-policy.js';
 import { HookSpawnError, type HookProcessResult } from '../runtime/process-executor.js';
-import { appendOutputText } from './tool-failure-escalation.js';
+import { appendOutputText, bridgePostToolHint } from './tool-failure-escalation.js';
 import { HookRunOperations, type HookRunRequest } from './run-operations.js';
-import { bridgePostToolHint } from './tool-output-bridge.js';
 import { resolveRunOutcome, type RunOutcome } from './run-outcome.js';
 
 export type { HookRunDependencies, HookRunRequest } from './run-operations.js';
