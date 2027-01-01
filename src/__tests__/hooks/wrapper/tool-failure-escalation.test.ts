@@ -4,7 +4,9 @@ import { HookFailureTracker, resolveFailureHint } from '../../../hooks/runtime/f
 import { HookEventName, type HookRetryConfig } from '../../../types/hook-types.js';
 import {
   appendOutputText,
+  bridgePostToolHint,
   buildOwflowAttemptContext,
+  POST_TOOL_HINT_LABEL,
   recordSuccessfulToolRun,
   resolveFailureOutcome,
   type FailureOutcomeOptions,
@@ -255,6 +257,28 @@ describe('tool-failure-escalation (output text bridging)', () => {
 
   test('tolerates a missing output object without throwing', () => {
     expect(() => appendOutputText(undefined, 'notice')).not.toThrow();
+  });
+});
+
+describe('tool-failure-escalation (post-tool hint bridging)', () => {
+  test('bridges trimmed stdout after the existing tool output with the hint label', () => {
+    const output: Record<string, unknown> = { output: 'Tool executed' };
+    bridgePostToolHint({ event: HookEventName.ToolExecuteAfter, output, stdout: 'Consider running tests.\n' });
+    expect(output.output).toBe(`Tool executed\n\n${POST_TOOL_HINT_LABEL}\nConsider running tests.`);
+  });
+
+  test('empty or whitespace-only stdout is a no-op', () => {
+    const output: Record<string, unknown> = { output: 'Tool executed' };
+    bridgePostToolHint({ event: HookEventName.ToolExecuteAfter, output, stdout: '' });
+    bridgePostToolHint({ event: HookEventName.ToolExecuteAfter, output, stdout: '  \n\t ' });
+    expect(output.output).toBe('Tool executed');
+  });
+
+  test('events other than tool.execute.after never bridge', () => {
+    const output: Record<string, unknown> = { output: 'Tool executed' };
+    bridgePostToolHint({ event: HookEventName.ToolExecuteBefore, output, stdout: 'Consider running tests.' });
+    bridgePostToolHint({ event: HookEventName.ChatMessage, output, stdout: 'Consider running tests.' });
+    expect(output.output).toBe('Tool executed');
   });
 });
 

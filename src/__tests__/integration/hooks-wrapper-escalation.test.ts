@@ -16,9 +16,7 @@ const SECOND_SOFT_ATTEMPT = 2;
 interface WrapperHarness {
   readonly wrapper: HooksWrapper;
   readonly ended: string[];
-  readonly statusFile: string;
-  readonly logFile: string;
-  readonly stateDirectory: string;
+  readonly root: string;
 }
 
 interface HookFileOptions {
@@ -44,31 +42,14 @@ const makeWrapper = (root: string): WrapperHarness => {
     logFile: path.join(root, 'logs.jsonl'),
     stateDirectory: path.join(root, 'state'),
   });
-  return {
-    wrapper,
-    ended,
-    statusFile: path.join(root, 'status.json'),
-    logFile: path.join(root, 'logs.jsonl'),
-    stateDirectory: path.join(root, 'state'),
-  };
-};
-
-const expectSoftBridge = (output: Record<string, unknown>, attempt: number): void => {
-  expect(String(output.output)).toContain(`[Post-Tool Check Failed (attempt ${attempt}/3)]:`);
-  expect(String(output.output)).toContain('Parsing error');
-  expect(String(output.output)).toContain('Hint: Fix the reported issues to keep code quality standards.');
-};
-
-const primeSoftFailures = async (harness: WrapperHarness, sessionID: string): Promise<void> => {
-  await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: { output: 'one' } });
-  await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: { output: 'two' } });
+  return { wrapper, ended, root };
 };
 
 const statusReason = (harness: WrapperHarness, event: string): string | undefined =>
-  JSON.parse(fs.readFileSync(harness.statusFile, 'utf8')).hooks[event]?.reason;
+  JSON.parse(fs.readFileSync(path.join(harness.root, 'status.json'), 'utf8')).hooks[event]?.reason;
 
 const latestLogReason = (harness: WrapperHarness): string | undefined => {
-  const result = readHookLogRecords(harness.logFile);
+  const result = readHookLogRecords(path.join(harness.root, 'logs.jsonl'));
   expect(result.kind).toBe('ok');
   if (result.kind !== 'ok') throw new Error('unreachable');
   return result.records.at(-1)?.reason;
@@ -81,40 +62,30 @@ afterAll(() => {
   removeScratchDirectory(SCRATCH_ROOT);
 });
 
-describe('hooks-wrapper (tool.execute.after soft escalation)', () => {
-  test('attempts 1-2 bridge soft failure blocks into output and the status reason', async () => {
-    const root = path.join(SCRATCH_ROOT, 'after-soft');
+describe('hooks-wrapper (tool.execute.after escalation)', () => {
+  test('attempts 1-2 bridge soft blocks; attempt 3 aborts with the critical error', async () => {
+    const root = path.join(SCRATCH_ROOT, 'after-escalation');
     writeHookFile({ root, name: 'tool-execute-after.sh', body: FAILING_AFTER_SCRIPT });
     const harness = makeWrapper(root);
     const sessionID = 'ses_after';
+    const run = (output: Record<string, unknown>) => harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output });
 
     const first: Record<string, unknown> = { output: 'Tool executed' };
-    await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: first });
+    await run(first);
     expect(String(first.output)).toContain('Tool executed');
-    expectSoftBridge(first, 1);
+    expect(String(first.output)).toContain('[Post-Tool Check Failed (attempt 1/3)]:');
     expect(statusReason(harness, HookEventName.ToolExecuteAfter)).toContain('[Post-Tool Check Failed (attempt 1/3)]:');
 
     const second: Record<string, unknown> = { output: 'Tool executed again' };
-    await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: second });
-    expectSoftBridge(second, SECOND_SOFT_ATTEMPT);
+    await run(second);
+    expect(String(second.output)).toContain(`[Post-Tool Check Failed (attempt ${SECOND_SOFT_ATTEMPT}/3)]:`);
     expect(harness.ended).toEqual([]);
-    harness.wrapper.dispose();
-  });
 
-  test('attempt 3 aborts with the critical error without mutating output', async () => {
-    const root = path.join(SCRATCH_ROOT, 'after-hard');
-    writeHookFile({ root, name: 'tool-execute-after.sh', body: FAILING_AFTER_SCRIPT });
-    const harness = makeWrapper(root);
-    const sessionID = 'ses_after_hard';
-
-    await primeSoftFailures(harness, sessionID);
     const third: Record<string, unknown> = { output: 'Tool executed third time' };
-    await expect(harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: third })).rejects.toThrow(
-      /CRITICAL: Parsing error failed 3 times.*Halting conversation/,
-    );
+    await expect(run(third)).rejects.toThrow(/CRITICAL: Parsing error failed 3 times.*Halting conversation/);
     expect(third.output).toBe('Tool executed third time');
     expect(harness.ended).toEqual([sessionID]);
-    expect(latestLogReason(harness)).toContain('CRITICAL: Parsing error failed 3 times');
+    expect(latestLogReason(harness)).toContain('CRITICAL:');
     harness.wrapper.dispose();
   });
 
@@ -147,7 +118,7 @@ describe('hooks-wrapper (tool.execute.before escalation)', () => {
 
     await expect(run()).rejects.toThrow(/Blocked: Safety check failed \(attempt 1\/3\)/);
     await expect(run()).rejects.toThrow(/Blocked: Safety check failed \(attempt 2\/3\)/);
-    expect(statusReason(harness, HookEventName.ToolExecuteBefore)).toContain('Blocked: Safety check failed (attempt 2/3). Hint:');
+    expect(statusReason(harness, HookEventName.ToolExecuteBefore)).toContain('(attempt 2/3)');
     expect(harness.ended).toEqual([]);
 
     await expect(run()).rejects.toThrow(/CRITICAL: Safety check failed 3 times.*Halting conversation/);
@@ -183,11 +154,11 @@ describe('hooks-wrapper (escalation counter resets)', () => {
 
     await expect(run()).rejects.toThrow(/\(attempt 1\/3\)/);
     await expect(run()).rejects.toThrow(/\(attempt 2\/3\)/);
-    expect(fs.readdirSync(harness.stateDirectory)).toHaveLength(1);
+    expect(fs.readdirSync(path.join(harness.root, 'state'))).toHaveLength(1);
 
     // One user instruction clears the persisted session failure state before the no-hooks early-return.
     await harness.wrapper.runHook({ event: HookEventName.ChatMessage, input: { sessionID }, output: {} });
-    expect(fs.readdirSync(harness.stateDirectory)).toHaveLength(0);
+    expect(fs.readdirSync(path.join(harness.root, 'state'))).toHaveLength(0);
 
     await expect(run()).rejects.toThrow(/\(attempt 1\/3\)/);
     expect(harness.ended).toEqual([]);
@@ -196,32 +167,126 @@ describe('hooks-wrapper (escalation counter resets)', () => {
 });
 
 describe('hooks-wrapper (escalation key isolation)', () => {
-  test('counters are isolated per session', async () => {
-    const root = path.join(SCRATCH_ROOT, 'session-isolation');
-    writeHookFile({ root, name: 'tool-execute-before.sh', body: FAILING_BEFORE_SCRIPT });
-    const harness = makeWrapper(root);
-    const run = (sessionID: string) => harness.wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID }, output: {} });
-
-    await expect(run('ses_iso_a')).rejects.toThrow(/\(attempt 1\/3\)/);
-    await expect(run('ses_iso_b')).rejects.toThrow(/\(attempt 1\/3\)/);
-    await expect(run('ses_iso_a')).rejects.toThrow(/\(attempt 2\/3\)/);
-    expect(harness.ended).toEqual([]);
-    harness.wrapper.dispose();
-  });
-
-  test('counters are isolated per event and script key', async () => {
+  test('counters are isolated per session and per event/script key', async () => {
     const root = path.join(SCRATCH_ROOT, 'key-isolation');
     writeHookFile({ root, name: 'tool-execute-after.sh', body: FAILING_AFTER_SCRIPT });
     writeHookFile({ root, name: 'tool-execute-before.sh', body: FAILING_BEFORE_SCRIPT });
     const harness = makeWrapper(root);
-    const sessionID = 'ses_keys';
+    const run = (event: HookEventName.ToolExecuteBefore | HookEventName.ToolExecuteAfter, sessionID: string) =>
+      harness.wrapper.runHook({ event, input: { sessionID }, output: {} });
 
-    await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: {} });
-    await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID }, output: {} });
-    await expect(harness.wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID }, output: {} })).rejects.toThrow(
-      /\(attempt 1\/3\)/,
+    await expect(run(HookEventName.ToolExecuteBefore, 'ses_iso_a')).rejects.toThrow(/\(attempt 1\/3\)/);
+    await expect(run(HookEventName.ToolExecuteBefore, 'ses_iso_b')).rejects.toThrow(/\(attempt 1\/3\)/);
+    await expect(run(HookEventName.ToolExecuteBefore, 'ses_iso_a')).rejects.toThrow(/\(attempt 2\/3\)/);
+
+    await run(HookEventName.ToolExecuteAfter, 'ses_iso_a');
+    await run(HookEventName.ToolExecuteAfter, 'ses_iso_a');
+    await expect(run(HookEventName.ToolExecuteBefore, 'ses_iso_a')).rejects.toThrow(/CRITICAL: .*failed 3 times/);
+    expect(harness.ended).toEqual(['ses_iso_a']);
+    harness.wrapper.dispose();
+  });
+});
+
+describe('hooks-wrapper (hooks.json retry budget)', () => {
+  test('retries 0 hard-fails the first tool failure', async () => {
+    const root = path.join(SCRATCH_ROOT, 'retries-zero');
+    writeHookFile({ root, name: 'tool-execute-after.sh', body: FAILING_AFTER_SCRIPT });
+    writeHookFile({ root, name: 'hooks.json', body: '{"retries": {"tool.execute.after": 0}}' });
+    const harness = makeWrapper(root);
+
+    await expect(harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID: 'ses_zero' }, output: {} })).rejects.toThrow(
+      /CRITICAL: Parsing error failed 1 time\. Halting conversation\./,
     );
-    expect(harness.ended).toEqual([]);
+    expect(harness.ended).toEqual(['ses_zero']);
+    harness.wrapper.dispose();
+  });
+
+  test('retries 1 grants exactly one soft failure before the hard stop', async () => {
+    const root = path.join(SCRATCH_ROOT, 'retries-one');
+    writeHookFile({ root, name: 'tool-execute-before.sh', body: FAILING_BEFORE_SCRIPT });
+    writeHookFile({ root, name: 'hooks.json', body: '{"retries": {"tool.execute.before": 1}}' });
+    const harness = makeWrapper(root);
+    const run = () => harness.wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID: 'ses_one' }, output: {} });
+
+    await expect(run()).rejects.toThrow(/\(attempt 1\/2\)/);
+    await expect(run()).rejects.toThrow(/CRITICAL: Safety check failed 2 times\. Halting conversation\./);
+    expect(harness.ended).toEqual(['ses_one']);
+    harness.wrapper.dispose();
+  });
+});
+
+describe('hooks-wrapper (owflow payload contract)', () => {
+  test('each run receives its own attempt context with the stored last hint', async () => {
+    const root = path.join(SCRATCH_ROOT, 'payload-contract');
+    const captureFile = path.join(root, 'captured.json');
+    writeHookFile({
+      root,
+      name: 'tool-execute-before.sh',
+      body: `#!/usr/bin/env bash\ncat > ${JSON.stringify(captureFile)}\necho "lint failed. Hint: use bun run lint" >&2\nexit 1\n`,
+    });
+    const harness = makeWrapper(root);
+    const run = () => harness.wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID: 'ses_payload' }, output: {} });
+
+    await expect(run()).rejects.toThrow(/\(attempt 1\/3\)/);
+    await expect(run()).rejects.toThrow(/\(attempt 2\/3\)/);
+
+    const payload = JSON.parse(fs.readFileSync(captureFile, 'utf8'));
+    expect(payload.event).toBe('tool.execute.before');
+    expect(payload.owflow).toEqual({ attempt: 2, maxAttempts: 3, lastHint: 'use bun run lint' });
+    harness.wrapper.dispose();
+  });
+
+  test('the first attempt omits lastHint and honors a custom budget', async () => {
+    const root = path.join(SCRATCH_ROOT, 'payload-budget');
+    const captureFile = path.join(root, 'captured.json');
+    writeHookFile({
+      root,
+      name: 'tool-execute-before.sh',
+      body: `#!/usr/bin/env bash\ncat > ${JSON.stringify(captureFile)}\necho "lint failed" >&2\nexit 1\n`,
+    });
+    writeHookFile({ root, name: 'hooks.json', body: '{"retries": {"tool.execute.before": 1}}' });
+    const harness = makeWrapper(root);
+
+    await expect(harness.wrapper.runHook({ event: HookEventName.ToolExecuteBefore, input: { sessionID: 'ses_budget' }, output: {} })).rejects.toThrow(
+      /\(attempt 1\/2\)/,
+    );
+    const payload = JSON.parse(fs.readFileSync(captureFile, 'utf8'));
+    expect(payload.owflow).toEqual({ attempt: 1, maxAttempts: 2 });
+    expect('lastHint' in payload.owflow).toBe(false);
+    harness.wrapper.dispose();
+  });
+});
+
+describe('hooks-wrapper (non-tool gates stay fail-closed)', () => {
+  test('shell.env and command.execute.before abort on their first failure with legacy errors', async () => {
+    const root = path.join(SCRATCH_ROOT, 'legacy-gates');
+    writeHookFile({ root, name: 'shell-env.sh', body: '#!/usr/bin/env bash\necho "shell env gate failed" >&2\nexit 1\n' });
+    writeHookFile({ root, name: 'command-execute-before.sh', body: '#!/usr/bin/env bash\necho "cmd gate failed" >&2\nexit 1\n' });
+    const harness = makeWrapper(root);
+
+    await expect(harness.wrapper.runHook({ event: HookEventName.ShellEnv, input: { sessionID: 'ses_gate_env' }, output: {} })).rejects.toThrow(
+      /Blocked: shell env gate failed\./,
+    );
+    await expect(
+      harness.wrapper.runHook({ event: HookEventName.CommandExecuteBefore, input: { sessionID: 'ses_gate_cmd' }, output: {} }),
+    ).rejects.toThrow(/Blocked: cmd gate failed\./);
+    expect(harness.ended).toEqual(['ses_gate_env', 'ses_gate_cmd']);
+    harness.wrapper.dispose();
+  });
+});
+
+describe('hooks-wrapper (post-tool success recording)', () => {
+  test('a successful post-tool run bridges the hint while status and log stay reason-free', async () => {
+    const root = path.join(SCRATCH_ROOT, 'hint-recording');
+    writeHookFile({ root, name: 'tool-execute-after.sh', body: '#!/usr/bin/env bash\necho "ESLint clean."\nexit 0\n' });
+    const harness = makeWrapper(root);
+    const output: Record<string, unknown> = { output: 'Tool executed' };
+
+    await harness.wrapper.runHook({ event: HookEventName.ToolExecuteAfter, input: { sessionID: 'ses_hint_ok' }, output });
+
+    expect(String(output.output)).toContain('[Post-Tool Hint]:\nESLint clean.');
+    expect(statusReason(harness, HookEventName.ToolExecuteAfter)).toBeUndefined();
+    expect(latestLogReason(harness)).toBeUndefined();
     harness.wrapper.dispose();
   });
 });

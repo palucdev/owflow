@@ -1,9 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import { MutationProtocolError, parseMutationEnvelope } from '../../../../hooks/runtime/mutation/mutation-protocol.js';
+import { buildMutationNotice, isMutableHookEvent, MutationProtocolError, parseMutationEnvelope } from '../../../../hooks/runtime/mutation/mutation-protocol.js';
+import { HookEventName, HostEventName } from '../../../../types/hook-types.js';
 
 const envelope = (mutate: unknown, hint = 'do the thing'): string => JSON.stringify({ $owflow: 1, mutate, hint });
 
 const BLANK_HINT_SPACES = 3;
+
+const MUTABLE_EVENT_NAMES: readonly string[] = [
+  'chat.message',
+  'chat.params',
+  'chat.headers',
+  'command.execute.before',
+  'tool.definition',
+  'tool.execute.before',
+  'tool.execute.after',
+  'shell.env',
+];
+const EXPECTED_MUTABLE_EVENT_COUNT = 8;
 
 const expectEnvelopeRejection = (payload: string, pattern: RegExp): void => {
   const parse = () => parseMutationEnvelope(payload);
@@ -11,7 +24,7 @@ const expectEnvelopeRejection = (payload: string, pattern: RegExp): void => {
   expect(parse).toThrow(pattern);
 };
 
-describe('mutation-envelope (parseMutationEnvelope)', () => {
+describe('mutation-protocol (parseMutationEnvelope)', () => {
   test('parses a valid envelope with $owflow, mutate, hint, and optional reason', () => {
     const payload = JSON.stringify({ $owflow: 1, mutate: { output: 'patched' }, hint: 'Use lint', reason: 'failed check' });
     expect(parseMutationEnvelope(payload)).toEqual({
@@ -66,10 +79,47 @@ describe('mutation-envelope (parseMutationEnvelope)', () => {
   });
 });
 
-describe('mutation-envelope (MutationProtocolError)', () => {
+describe('mutation-protocol (MutationProtocolError)', () => {
   test('carries the protocol error name and message', () => {
     const error = new MutationProtocolError('mutation detail');
     expect(error.name).toBe('MutationProtocolError');
     expect(error.message).toBe('mutation detail');
+  });
+});
+
+describe('mutation-protocol (isMutableHookEvent)', () => {
+  test('recognizes exactly the eight stable mutable hooks', () => {
+    expect(MUTABLE_EVENT_NAMES).toHaveLength(EXPECTED_MUTABLE_EVENT_COUNT);
+    for (const event of MUTABLE_EVENT_NAMES) {
+      expect(isMutableHookEvent(event)).toBe(true);
+    }
+    expect(isMutableHookEvent(HookEventName.ToolExecuteAfter)).toBe(true);
+  });
+
+  test('rejects config, event, and dispose lifecycle names', () => {
+    expect(isMutableHookEvent('config')).toBe(false);
+    expect(isMutableHookEvent('event')).toBe(false);
+    expect(isMutableHookEvent('dispose')).toBe(false);
+    expect(isMutableHookEvent(HookEventName.Config)).toBe(false);
+  });
+
+  test('rejects host events and experimental names', () => {
+    expect(isMutableHookEvent('session.idle')).toBe(false);
+    expect(isMutableHookEvent(HostEventName.FileEdited)).toBe(false);
+    expect(isMutableHookEvent(HookEventName.ExperimentalSessionCompacting)).toBe(false);
+    expect(isMutableHookEvent(HookEventName.ExperimentalTextComplete)).toBe(false);
+    expect(isMutableHookEvent('experimental.chat.messages.transform')).toBe(false);
+  });
+});
+
+describe('mutation-protocol (buildMutationNotice)', () => {
+  test('produces exactly [<hook-name>]: Hint: <text>', () => {
+    expect(buildMutationNotice('tool-execute-after', 'Remove unused imports before re-running.')).toBe(
+      '[tool-execute-after]: Hint: Remove unused imports before re-running.',
+    );
+  });
+
+  test('trims surrounding whitespace from the hint text', () => {
+    expect(buildMutationNotice('chat-message', '  trimmed  ')).toBe('[chat-message]: Hint: trimmed');
   });
 });
