@@ -79,6 +79,15 @@ type-check clean, build green).
 Principles: CLEAR-C (one concept in one place), CLEAR-R (smaller edit surface), right-sized SRP —
 modules merge back to the natural seams without ever breaching the 250-line file cap.
 
+**Status: DONE** (commit `ecd7e0f`, 2027-01-01: mutation/ 4→2, bridge absorbed into
+`tool-failure-escalation.ts` with shared `buildPostToolCheckBlock`/`trackerEntry`/`isToolExecuteEvent`,
+`failureOptions(request, result)` replaces the `Omit<>` spreads, legacy ternary collapsed (one
+type assertion — TS rejects union-discriminant object literals), S1.4 fallback removed with its
+test pin ported; 3 fewer files and zero duplicated helpers — but net src lines came out ~flat
+(+3): the 250-line caps re-impose options-interface boilerplate at every merge seam, so the
+heading's ~−100–150 estimate was optimistic while every done-when condition held; 501 pass /
+0 fail, lint clean, type-check clean, build green).
+
 **S1.1 Merge `src/hooks/runtime/mutation/` 4 → 2 files.**
 - `mutation-envelope.ts` (62) + `mutation-notice.ts` (16) + `mutation-field-checks.ts` (50) → one
   `mutation-protocol.ts` (~110 lines, under cap). Kills the duplicated `isPlainObject` helper and the
@@ -130,6 +139,17 @@ Principle: YAGNI on coverage — every behavior is asserted at exactly **one can
 plus the real-script e2e suite. An assertion may be removed only if it (or an equivalent) exists at
 the canonical layer; otherwise it is ported first.
 
+**Status: DONE** (commit `c0748ad`, 2027-01-01: mutation suites merged, bridge tests moved into
+`tool-failure-escalation.test.ts` (its appendOutputText describe already pinned the non-string/
+absent-output cases), escalation + escalation-config merged (hint-bridge recording observable
+ported as a real-script test), mutations trio merged one-describe-per-event-family, both
+`hook-run-executor-*` forwarding suites deleted (coverage verified at unit + integration layers)
+along with the orphaned `hook-process-result` fixture; integration layers relaxed to observable
+assertions while byte-exact pins stay at the canonical unit layers; effective-line caps enforced
+(merged suites at 225/247 vs the 250 cap); **−690 net test lines + the 20-line fixture** (true
+delta; git stat shows −704 under rename detection — firm target ≥650 met either way); 484 pass /
+0 fail, lint + check-test-fs clean, type-check clean, build green).
+
 **Keep unchanged (canonical unit layers):**
 
 | Suite | Lines | Role |
@@ -179,6 +199,15 @@ net deletion ≥ 650 test lines (firm scope).
 
 Principle: the repo's own documentation rule — "reference instead of duplicating".
 
+**Status: DONE** (commit `2eee8a3`, 2027-01-01: README −62 lines (574→512) with the three sections
+shrunk to summaries + compact examples + pointers, lifecycle tables and the `hooks.json` example
+kept as the discovery surface; user-hooks.md stays canonical with its module file references updated
+for the Phase 1 merges; architecture.md rows + diagram reflect mutation/ 4→2 and the bridge merge;
+CHANGELOG 0.9.0 verified clean — untouched. One recorded deviation: the AGENTS.md hooks bullets'
+stale module file names were corrected (only the names, no restructuring) — required by this phase's
+done-when gate "all documented statements still match implemented behavior"; 484 pass / 0 fail, lint,
+type-check, build green).
+
 - `.owflow/docs/project/user-hooks.md` stays the **canonical contract reference**: escalation +
   `CRITICAL:` matrix, mutation protocol (envelope rules, per-event mutable fields, protocol rules),
   session failure state (file shape, reset/deletion semantics), `hooks.json` reference, `owflow`
@@ -195,6 +224,15 @@ Principle: the repo's own documentation rule — "reference instead of duplicati
 statements still match implemented behavior, architecture.md reflects the merged file layout.
 
 ### Phase 4 — Final verification + wrap-up (commit 4)
+
+**Status: DONE** (2027-01-01: full gate green — 484 pass / 0 fail (≥ the post-Phase-2 count), lint
+incl. `check-test-fs.js` clean, type-check clean, build green; CHANGELOG 0.9.0 re-verified (no
+merged-file references). Manual smoke: the automated suites cover all four behaviors (soft
+escalation + clean re-arm, `chat.message` re-arm, `hooks.json` budget shrink, `chat.params`
+envelope) via the real-script integration layer and `hook-scripts.test.ts`, and the session that
+executed this plan dogfooded the live escalation (soft `[Post-Tool Check Failed (attempt 1/3)]`/
+`(attempt 2/3)` blocks, then clean re-arms) — the interactive `bun run local-install` eyeball pass
+in a fresh OpenCode session remains an operator step, not automatable from this CLI).
 
 - Full gate: `bun test src` (target ≥ the post-Phase-2 count, 0 fail), `bun run lint`,
   `bun run type-check`, `bun run build`.
@@ -227,3 +265,10 @@ architecture.md amendments depend on Phase 1's final layout; nothing else interl
 The residue over PR #52 is the honest price of D1–D4, the enforced lint caps, and the repo's
 module-decomposition and virtual-fs test conventions — not removable without changing behavior or
 relaxing rules, both out of scope by decision (§1).
+
+**Actual outcome (2027-01-01):** production src ~flat (+3 lines, −3 files — the caps re-impose
+options-interface boilerplate at merge seams, so the src-line estimate was optimistic while every
+structural goal held); tests −690 lines plus the 20-line orphaned fixture; docs −64 net lines.
+All four phases committed on `feature/mutable_hooks` (`68e31eb` → `ecd7e0f` → `c0748ad` →
+`2eee8a3` → final wrap-up), each with the full suite + lint + type-check + build green at its
+commit point.
